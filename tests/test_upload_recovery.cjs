@@ -3,14 +3,18 @@ const assert = require('node:assert/strict');
 const { readFileSync } = require('node:fs');
 const vm = require('node:vm');
 
-const source = readFileSync(`${__dirname}/../app/static/api.js`, 'utf8').replace(/^export /gm, '');
-function setup(totalChunks = 2) {
+// api.js runs as a plain script here: drop its imports and stub bulk.js.
+const source = readFileSync(`${__dirname}/../app/static/api.js`, 'utf8')
+  .replace(/^import .*$/gm, '')
+  .replace(/^export /gm, '');
+function setup(totalChunks = 2, { secondConnection = false, bulkFails = false } = {}) {
   let now = 0;
   let timerId = 0;
   const timers = new Map();
   const requests = [];
   const calls = [];
   const storage = new Map();
+  const bulk = [];
   class Events {
     handlers = new Map();
     addEventListener(name, fn) { this.handlers.set(name, fn); }
@@ -31,7 +35,15 @@ function setup(totalChunks = 2) {
     progress(loaded) { this.upload.emit('progress', { lengthComputable: true, loaded, total: 100 }); }
   }
   const context = vm.createContext({
-    XMLHttpRequest: XHR, Headers, FormData, URLSearchParams,
+    XMLHttpRequest: XHR, Headers, FormData, URLSearchParams, AbortController,
+    usesSecondConnection: (stream) => secondConnection && stream % 2 === 1,
+    newTransfer: () => ({
+      fetch: async (url, init, second) => {
+        bulk.push({ url, method: init.method, second });
+        if (bulkFails) throw new TypeError('network');
+        return { ok: true, status: 200, text: async () => '{}' };
+      },
+    }),
     setTimeout(fn, delay) { const id = ++timerId; timers.set(id, { fn, at: now + delay }); return id; },
     clearTimeout(id) { timers.delete(id); },
     localStorage: { getItem: k => storage.get(k), setItem: (k, v) => storage.set(k, v), removeItem: k => storage.delete(k) },
@@ -46,7 +58,7 @@ function setup(totalChunks = 2) {
   vm.runInContext(source, context);
   const flush = async () => { for (let i = 0; i < 30; i++) await Promise.resolve(); };
   return {
-    requests, calls, timers, storage, flush,
+    requests, calls, timers, storage, flush, bulk,
     start: () => context.uploadFileChunked('', { name: 'photo.tiff', size: totalChunks * 100, slice: () => ({}) }),
     async advance(ms) {
       now += ms;
@@ -163,4 +175,35 @@ test('a chunk sent fully but never acknowledged also retries', async () => {
   h.requests[1].finish();
   await upload.promise;
   assert.equal(h.timers.size, 0);
+});
+
+test('with a second connection, every other stream sends its chunks there', async () => {
+  const h = setup(2, { secondConnection: true });
+  const upload = h.start();
+  await h.flush();
+  assert.equal(h.requests.length, 1, 'only the first stream uses XHR');
+  assert.match(h.requests[0].url, /index=0/);
+  assert.equal(h.bulk.length, 1);
+  assert.match(h.bulk[0].url, /\/api\/upload\/chunk\?upload_id=session&index=1/);
+  assert.equal(h.bulk[0].method, 'PUT');
+  assert.equal(h.bulk[0].second, true);
+  h.requests[0].finish();
+  await upload.promise;
+  assert.equal(h.calls.filter(url => url.includes('/complete')).length, 1);
+  assert.equal(h.timers.size, 0, 'the second-connection timeout is cleared');
+});
+
+test('a piece that fails on the second connection retries over XHR', async () => {
+  const h = setup(2, { secondConnection: true, bulkFails: true });
+  const upload = h.start();
+  await h.flush();
+  assert.equal(h.bulk.length, 1);
+  await h.advance(300);
+  assert.equal(h.bulk.length, 1, 'the retry does not go back to the second connection');
+  assert.equal(h.requests.length, 2);
+  assert.match(h.requests[1].url, /index=1/);
+  h.requests[0].finish();
+  h.requests[1].finish();
+  await upload.promise;
+  assert.equal(h.calls.filter(url => url.includes('/complete')).length, 1);
 });
