@@ -1,0 +1,229 @@
+"""Runs the Cloudflare Tunnel for the drive when an admin has saved a tunnel token.
+
+Remote access used to need a second container in the compose file. Now the
+token is pasted in setup (or Settings → Remote access) and this module keeps
+one `cloudflared` process running with it, inside the drive's own container.
+Host networking means the tunnel's public hostname points at
+http://localhost:<WEB_PORT>.
+
+Only the main app process runs the supervisor (see `main.lifespan`). It
+checks the saved token every few seconds: a new token restarts cloudflared,
+a cleared one stops it, and a crash restarts it with a growing delay.
+The token travels in the TUNNEL_TOKEN environment variable, never argv.
+"""
+
+from __future__ import annotations
+
+import logging
+import os
+import shutil
+import subprocess
+import threading
+import time
+from collections import deque
+from dataclasses import dataclass, field
+from typing import Callable
+
+log = logging.getLogger("ugreen_drive.tunnel")
+
+POLL_S = 3.0
+MIN_BACKOFF_S = 5.0
+MAX_BACKOFF_S = 60.0
+CONNECTED_MARK = "Registered tunnel connection"
+LOG_LINES = 30
+
+
+def find_binary() -> str | None:
+    return os.environ.get("CLOUDFLARED_BIN") or shutil.which("cloudflared")
+
+
+@dataclass
+class _State:
+    token: str = ""
+    proc: subprocess.Popen[str] | None = None
+    connected: bool = False
+    started_at: float = 0.0
+    restarts: int = 0
+    backoff_s: float = MIN_BACKOFF_S
+    next_start: float = 0.0
+    error: str = ""
+    lines: deque[str] = field(default_factory=lambda: deque(maxlen=LOG_LINES))
+
+
+class TunnelSupervisor:
+    """Keeps at most one cloudflared process in line with the saved token."""
+
+    def __init__(
+        self,
+        token_source: Callable[[], str],
+        binary: Callable[[], str | None] = find_binary,
+        clock: Callable[[], float] = time.monotonic,
+    ) -> None:
+        self._token_source = token_source
+        self._binary = binary
+        self._clock = clock
+        self._lock = threading.Lock()
+        self._state = _State()
+
+    # One pass of the loop; tests call this directly.
+    def tick(self) -> None:
+        token = (self._token_source() or "").strip()
+        with self._lock:
+            st = self._state
+            if token != st.token:
+                self._stop_locked()
+                st.token = token
+                st.error = ""
+                st.backoff_s = MIN_BACKOFF_S
+                st.next_start = 0.0
+                st.restarts = 0
+            if not token:
+                return
+            if st.proc is not None and st.proc.poll() is None:
+                return
+            if st.proc is not None:
+                code = st.proc.returncode
+                st.proc = None
+                st.connected = False
+                st.error = st.error or f"cloudflared stopped (exit code {code})"
+                st.next_start = self._clock() + st.backoff_s
+                st.backoff_s = min(st.backoff_s * 2, MAX_BACKOFF_S)
+                st.restarts += 1
+                log.warning("Tunnel stopped (exit %s); restarting in %.0fs", code, st.next_start - self._clock())
+            if self._clock() < st.next_start:
+                return
+            self._start_locked(token)
+
+    def _start_locked(self, token: str) -> None:
+        st = self._state
+        binary = self._binary()
+        if not binary:
+            st.error = "cloudflared isn't installed in this image"
+            st.next_start = self._clock() + MAX_BACKOFF_S
+            return
+        env = {**os.environ, "TUNNEL_TOKEN": token}
+        try:
+            proc = subprocess.Popen(
+                [binary, "tunnel", "--no-autoupdate", "run"],
+                env=env,
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.PIPE,
+                text=True,
+                bufsize=1,
+            )
+        except OSError as e:
+            st.error = f"Could not start cloudflared: {e}"
+            st.next_start = self._clock() + st.backoff_s
+            return
+        st.proc = proc
+        st.connected = False
+        st.error = ""
+        st.started_at = self._clock()
+        threading.Thread(target=self._read_log, args=(proc,), name="tunnel-log", daemon=True).start()
+        log.info("Tunnel started (pid %s)", proc.pid)
+
+    def _read_log(self, proc: subprocess.Popen[str]) -> None:
+        assert proc.stderr is not None
+        for raw in proc.stderr:
+            line = raw.rstrip()
+            if not line:
+                continue
+            with self._lock:
+                st = self._state
+                if st.proc is not proc:
+                    continue
+                st.lines.append(line)
+                if CONNECTED_MARK in line:
+                    st.connected = True
+                    st.error = ""
+                    st.backoff_s = MIN_BACKOFF_S
+                elif " ERR " in line or "error=" in line:
+                    st.error = _short_error(line)
+
+    def _stop_locked(self) -> None:
+        st = self._state
+        proc, st.proc = st.proc, None
+        st.connected = False
+        if proc is None or proc.poll() is not None:
+            return
+        proc.terminate()
+        try:
+            proc.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.wait(timeout=5)
+        log.info("Tunnel stopped")
+
+    def stop(self) -> None:
+        with self._lock:
+            self._stop_locked()
+
+    def status(self) -> dict[str, object]:
+        with self._lock:
+            st = self._state
+            running = st.proc is not None and st.proc.poll() is None
+            return {
+                "configured": bool(st.token),
+                "installed": bool(self._binary()),
+                "running": running,
+                "connected": running and st.connected,
+                "error": st.error,
+                "restarts": st.restarts,
+            }
+
+
+def _short_error(line: str) -> str:
+    """The readable part of a cloudflared log line (after the level)."""
+    for mark in (" ERR ", " WRN "):
+        if mark in line:
+            return line.split(mark, 1)[1].strip()[:300]
+    return line.strip()[:300]
+
+
+# Process-wide supervisor ---------------------------------------------------------
+
+_supervisor: TunnelSupervisor | None = None
+_stop = threading.Event()
+_worker: threading.Thread | None = None
+
+
+def _saved_token() -> str:
+    from config import get_settings
+
+    return get_settings().tunnel_token
+
+
+def supervisor() -> TunnelSupervisor:
+    global _supervisor
+    if _supervisor is None:
+        _supervisor = TunnelSupervisor(_saved_token)
+    return _supervisor
+
+
+def start_worker() -> None:
+    global _worker
+    sup = supervisor()
+    _stop.clear()
+
+    def run() -> None:
+        while not _stop.is_set():
+            try:
+                sup.tick()
+            except Exception:
+                log.exception("Tunnel supervisor pass failed")
+            _stop.wait(POLL_S)
+
+    _worker = threading.Thread(target=run, name="tunnel", daemon=True)
+    _worker.start()
+
+
+def stop_worker() -> None:
+    _stop.set()
+    if _worker:
+        _worker.join(timeout=10)
+    supervisor().stop()
+
+
+def status() -> dict[str, object]:
+    return supervisor().status()

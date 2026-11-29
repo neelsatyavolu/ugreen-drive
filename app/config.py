@@ -23,6 +23,11 @@ class Settings(BaseSettings):
     # Port nginx listens on inside the container (host network, so also on the NAS).
     web_port: int = 8790
 
+    # Cloudflare Tunnel token (optional). When set, the drive runs cloudflared itself (app/tunnel.py).
+    tunnel_token: str = ""
+    # "1" once an admin finished or skipped the first-run setup page.
+    setup_done: str = ""
+
     # Google sign-in (optional). Each Google email must be linked to a NAS user in Settings.
     google_client_id: str = ""
     google_client_secret: str = ""

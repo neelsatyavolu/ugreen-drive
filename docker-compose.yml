@@ -1,6 +1,8 @@
 # ugreen-drive on a Ugreen NAS (UGOS Pro).
 # UGOS: Docker → Project → Create, paste this file, Deploy.
-# Then open http://<NAS-IP>:8790 and sign in with your UGOS account.
+# Then open http://<NAS-IP>:8790, sign in with your UGOS account and follow the
+# setup page. Remote access (Cloudflare Tunnel) is set up there; the drive runs
+# the tunnel itself, so nothing else goes in this file.
 services:
   ugreen-drive:
     image: ghcr.io/neelsatyavolu/ugreen-drive:latest
@@ -28,15 +30,3 @@ services:
     cap_add:
       - SETUID
       - SETGID
-
-  # Optional: reach the drive from anywhere through a Cloudflare Tunnel.
-  # Create a tunnel in Cloudflare Zero Trust with a public hostname pointing at
-  # http://localhost:8790, paste its token below, and uncomment.
-  # tunnel:
-  #   image: cloudflare/cloudflared:latest
-  #   container_name: ugreen-drive-tunnel
-  #   restart: unless-stopped
-  #   network_mode: host
-  #   command: tunnel --no-autoupdate run
-  #   environment:
-  #     TUNNEL_TOKEN: paste-your-tunnel-token

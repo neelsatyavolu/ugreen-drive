@@ -262,7 +262,7 @@ button {
   gap: 12px;
 }
 
-/* Text wordmark: a small accent square and the drive name in mono caps. */
+/* Text wordmark: a small accent square and the drive name in Newsreader. */
 .wordmark__mark {
   width: 12px;
   height: 12px;
@@ -5107,4 +5107,330 @@ a.share__crumb:hover {
 .share__card {
   border: 1px solid hsl(var(--border));
   border-radius: var(--radius-lg);
+}
+
+/* ---------------------------------------------------------------------------
+   First-run setup (setup.js): a full screen for NAS admins, steps on the left
+   as hairline rows, one question at a time on the right.
+   --------------------------------------------------------------------------- */
+body.has-setup {
+  overflow: hidden;
+}
+
+.setup {
+  position: fixed;
+  inset: 0;
+  z-index: 900;
+  display: grid;
+  grid-template-columns: 280px minmax(0, 1fr);
+  background: hsl(var(--background));
+  color: hsl(var(--foreground));
+  overflow: auto;
+}
+
+.setup__aside {
+  position: sticky;
+  top: 0;
+  align-self: start;
+  height: 100vh;
+  height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  gap: 32px;
+  padding: 24px 20px;
+  border-right: 1px solid hsl(var(--border));
+}
+
+/* One list straight after another: no second strong rule. */
+.setup__choices + .setup__howto {
+  border-top: 0;
+}
+
+.setup__aside .wordmark__name {
+  font-family: var(--font-display);
+  font-weight: 500;
+  font-size: 21px;
+  line-height: 1;
+}
+
+.setup__steps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border-top: 1px solid hsl(var(--border-strong));
+}
+
+.setup__step {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 8px;
+  border-bottom: 1px solid hsl(var(--border));
+  color: hsl(var(--muted-foreground));
+  font-size: 14px;
+}
+
+.setup__step svg {
+  margin-left: auto;
+  color: hsl(var(--muted-foreground));
+}
+
+.setup__step.is-current {
+  color: hsl(var(--foreground));
+  font-weight: 500;
+}
+
+.setup__step-num {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  width: 16px;
+}
+
+.setup__step.is-current .setup__step-num {
+  color: var(--brand-green);
+}
+
+.setup__skip {
+  margin-top: auto;
+  align-self: flex-start;
+  background: none;
+  border: 0;
+  padding: 8px 0;
+  color: hsl(var(--muted-foreground));
+  font: inherit;
+  font-size: 13px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.setup__skip:hover {
+  color: hsl(var(--foreground));
+}
+
+.setup__main {
+  width: 100%;
+  max-width: 680px;
+  padding: 64px 48px 48px;
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+
+.setup__panel {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+
+.setup__panel h1 {
+  margin: 0;
+  font-family: var(--font-display);
+  font-weight: 400;
+  font-size: 40px;
+  line-height: 1.1;
+  letter-spacing: -0.01em;
+  text-wrap: balance;
+}
+
+.setup__lede {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 18px;
+  line-height: 1.6;
+  color: hsl(var(--foreground) / 0.86);
+  max-width: 60ch;
+}
+
+.setup__field {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.setup__label {
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.setup__hint {
+  font-size: 12px;
+  color: hsl(var(--muted-foreground));
+}
+
+.setup__choices {
+  border-top: 1px solid hsl(var(--border-strong));
+}
+
+.setup__choice {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 16px 8px;
+  border-bottom: 1px solid hsl(var(--border));
+  cursor: pointer;
+  transition: background 0.15s var(--ease-out);
+}
+
+.setup__choice:hover {
+  background: hsl(var(--muted));
+}
+
+.setup__choice input {
+  margin: 3px 0 0;
+  accent-color: var(--brand-green);
+}
+
+.setup__choice > span {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.setup__choice strong {
+  font-weight: 500;
+  font-size: 15px;
+}
+
+.setup__choice > span > span {
+  font-size: 13px;
+  color: hsl(var(--muted-foreground));
+}
+
+.setup__howto {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: setup-howto;
+  border-top: 1px solid hsl(var(--border-strong));
+}
+
+.setup__howto li {
+  counter-increment: setup-howto;
+  position: relative;
+  padding: 12px 0 12px 32px;
+  border-bottom: 1px solid hsl(var(--border));
+  font-size: 14px;
+  line-height: 1.55;
+}
+
+.setup__howto li::before {
+  content: counter(setup-howto);
+  position: absolute;
+  left: 0;
+  top: 12px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 22px;
+  color: hsl(var(--muted-foreground));
+}
+
+.setup__howto a,
+.setup__lede a {
+  color: var(--brand-green);
+  text-underline-offset: 3px;
+}
+
+.setup__howto code,
+.setup__row-value {
+  font-family: var(--font-mono);
+  font-size: 13px;
+}
+
+.setup__status {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: hsl(var(--muted-foreground));
+}
+
+.setup__rows {
+  border-top: 1px solid hsl(var(--border-strong));
+}
+
+.setup__row {
+  display: grid;
+  grid-template-columns: 120px minmax(0, 1fr);
+  gap: 16px;
+  padding: 12px 0;
+  border-bottom: 1px solid hsl(var(--border));
+}
+
+.setup__row-label {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 20px;
+  color: hsl(var(--muted-foreground));
+}
+
+.setup__row-value {
+  overflow-wrap: anywhere;
+}
+
+.setup__error {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--danger-text);
+}
+
+.setup__actions {
+  display: flex;
+  gap: 8px;
+}
+
+@media (max-width: 720px) {
+  .setup {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto 1fr;
+  }
+
+  .setup__aside {
+    position: static;
+    height: auto;
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 16px;
+    padding: 16px;
+    border-right: 0;
+    border-bottom: 1px solid hsl(var(--border));
+  }
+
+  .setup__steps {
+    order: 3;
+    flex: 1 0 100%;
+    display: flex;
+    border-top: 0;
+    gap: 16px;
+  }
+
+  .setup__step {
+    padding: 0;
+    border: 0;
+    gap: 6px;
+  }
+
+  .setup__step:not(.is-current) > span:not(.setup__step-num) {
+    display: none;
+  }
+
+  .setup__skip {
+    margin: 0 0 0 auto;
+    align-self: center;
+  }
+
+  .setup__main {
+    padding: 32px 16px;
+  }
+
+  .setup__panel h1 {
+    font-size: 32px;
+  }
+}
+
+@media (pointer: coarse) {
+  .setup__skip {
+    min-height: 44px;
+  }
 }

@@ -2,11 +2,11 @@
  * Admin Settings: drive name and addresses, sign-in methods, linked sign-ins.
  * NAS administrators only (the server checks too). Saved to /config/settings.json.
  */
-import * as api from "./api.js?v=20261129-ledger";
-import { ApiError } from "./api.js?v=20261129-ledger";
-import { el, icon } from "./dom.js?v=20261129-ledger";
+import * as api from "./api.js?v=20261129-setup";
+import { ApiError } from "./api.js?v=20261129-setup";
+import { el, icon } from "./dom.js?v=20261129-setup";
 
-const SECRET_KEYS = ["google_client_secret", "resend_api_key"];
+const SECRET_KEYS = ["google_client_secret", "resend_api_key", "tunnel_token"];
 
 function field(label, input, hint) {
   return el("label", { class: "settings-field" }, [
@@ -127,7 +127,7 @@ function readValues(form) {
   return { ...values, clear };
 }
 
-function buildForm(view, shares) {
+function buildForm(view, shares, openSetup) {
   const v = view.values;
   const eff = view.effective;
   const shareOptions = [el("option", { value: "", text: "First one each person can open" })].concat(
@@ -144,6 +144,13 @@ function buildForm(view, shares) {
       field("LAN address", textInput("lan_origin", v.lan_origin, { placeholder: eff.lan_origin || "http://192.168.1.50:8790" }),
         "Browsers on the NAS's network switch here automatically, skipping the tunnel. Leave empty to detect it."),
       field("Open first", el("select", { class: "field", name: "default_share" }, shareOptions)),
+    ]),
+    section("Remote access", "The drive runs a Cloudflare Tunnel itself when a token is saved here. The tunnel's public hostname should point to HTTP localhost on the drive's port.", [
+      field("Tunnel token", secretInput("tunnel_token", v.tunnel_token?.set),
+        "Paste the install command from Cloudflare Zero Trust → Networks → Tunnels, or just its token."),
+      openSetup
+        ? el("button", { type: "button", class: "btn btn--modal", text: "Open the setup guide", onclick: openSetup })
+        : null,
     ]),
     section("Sign-in methods", "NAS username and password always works. Turn on more ways to sign in here, then link each email under People.", [
       el("h5", { class: "settings-sub", text: `Google ${methods.google ? "· on" : "· off"}` }),
@@ -173,7 +180,7 @@ export async function openSettingsModal(ui) {
     ui.toast(e instanceof ApiError ? e.message : "Couldn't load settings.", "error");
     return;
   }
-  const { form, people } = buildForm(view, ui.shares || []);
+  const { form, people } = buildForm(view, ui.shares || [], ui.openSetup);
   const error = form.querySelector('[data-role="error"]');
   const save = el("button", { type: "submit", class: "btn btn--primary btn--modal", text: "Save" });
 

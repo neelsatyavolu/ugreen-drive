@@ -126,6 +126,16 @@ export function getAdminSettings() {
   return request("/api/admin/settings", { skipShareHeader: true });
 }
 
+/** First-run setup status: name, addresses, tunnel state (NAS administrators only). */
+export function getSetup() {
+  return request("/api/admin/setup", { skipShareHeader: true });
+}
+
+/** Ask the NAS to fetch its own public address and confirm it reaches this drive. */
+export function checkSetup() {
+  return request("/api/admin/setup/check", { method: "POST", skipShareHeader: true });
+}
+
 export function saveAdminSettings(body) {
   return request("/api/admin/settings", {
     method: "PUT",

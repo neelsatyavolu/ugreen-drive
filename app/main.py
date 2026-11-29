@@ -39,6 +39,7 @@ import personal_folders
 import runtime_settings
 from email_auth import router as email_auth_router
 import recycle_purge
+import tunnel
 from file_links import (
     DEFAULT_DAYS,
     MAX_DAYS,
@@ -104,11 +105,14 @@ async def lifespan(app):
     if os.environ.get("IFD_UPLOAD_WORKER") != "1":
         personal_folders.start_worker()
         recycle_purge.start_worker()
+        tunnel.start_worker()
     try:
         yield
     finally:
         personal_folders.stop_worker()
         recycle_purge.stop_worker()
+        if os.environ.get("IFD_UPLOAD_WORKER") != "1":
+            tunnel.stop_worker()
 
 
 app = FastAPI(title="ugreen-drive", docs_url=None, redoc_url=None, lifespan=lifespan)
@@ -408,7 +412,14 @@ async def health() -> dict[str, str]:
     A hung sync health endpoint (all workers blocked on the process-wide FS lock)
     made the public site look fully down even though uvicorn was still running.
     """
-    return {"status": "ok"}
+    return {"status": "ok", "drive": _drive_instance_id()}
+
+
+def _drive_instance_id() -> str:
+    """A short id that is the same in every process of this install, so setup can tell
+    that the public address reaches this drive and not something else. It is an HMAC of
+    the session secret, so it reveals nothing about the secret."""
+    return hmac.new(settings.session_secret.encode(), b"ugreen-drive-instance", hashlib.sha256).hexdigest()[:16]
 
 
 @app.get("/api/config")
@@ -507,6 +518,7 @@ def me(request: Request) -> dict[str, Any]:
         "share": active,
         "shares": shares,
         "ugos_admin_path": settings.ugos_admin_path if admin else "",
+        "setup_needed": admin and settings.setup_done != "1",
         **cfg,
         # Native SMB for Finder/Explorer (NAS password, LAN only); docs/FINDER-NETWORK-DRIVE.md
         "network_drive": {
@@ -516,6 +528,55 @@ def me(request: Request) -> dict[str, Any]:
             "note": "Use your NAS username and password. Works on the same network as the NAS.",
         },
     }
+
+
+@app.get("/api/admin/setup")
+def api_admin_setup(request: Request) -> dict[str, Any]:
+    """What the first-run setup page needs: name, addresses and the tunnel's state."""
+    _require_admin(request)
+    view = runtime_settings.admin_view(settings)
+    return {
+        "drive_name": settings.drive_name,
+        "public_base_url": view["values"]["public_base_url"],
+        "lan_origin": settings.lan_origin,
+        "web_port": settings.web_port,
+        "setup_done": settings.setup_done == "1",
+        "tunnel": tunnel.status(),
+        "methods": view["methods"],
+    }
+
+
+@app.post("/api/admin/setup/check")
+async def api_admin_setup_check(request: Request) -> dict[str, Any]:
+    """Fetch the public address from the NAS itself and confirm it answers as this drive."""
+    _require_admin(request)
+    base = (runtime_settings.load_file(settings)["values"].get("public_base_url") or "").rstrip("/")
+    status = tunnel.status()
+    if not base:
+        return {"reachable": False, "tunnel": status, "detail": "Add the public address first."}
+    if not base.startswith("https://"):
+        return {"reachable": False, "tunnel": status,
+                "detail": "The public address should start with https:// (Cloudflare adds it)."}
+    try:
+        async with httpx.AsyncClient(timeout=10, follow_redirects=False) as client:
+            r = await client.get(f"{base}/api/health", headers={"Cache-Control": "no-cache"})
+    except httpx.HTTPError as e:
+        return {"reachable": False, "tunnel": status, "detail": f"{base} didn't answer ({type(e).__name__})."}
+    try:
+        body = r.json()
+    except ValueError:
+        body = {}
+    if r.status_code == 200 and body.get("drive") == _drive_instance_id():
+        return {"reachable": True, "tunnel": status, "detail": f"{base} reaches this drive."}
+    if r.status_code in (502, 503, 530) or (r.status_code >= 500 and not body):
+        detail = (f"{base} answers, but Cloudflare can't reach the drive ({r.status_code}). "
+                  f"Check that the tunnel's service is http://localhost:{settings.web_port}.")
+    elif r.status_code in (301, 302, 303, 307, 308, 401, 403):
+        detail = (f"{base} answered {r.status_code}. If Cloudflare Access protects it, "
+                  "allow /api/health or check from a browser instead.")
+    else:
+        detail = f"{base} answered {r.status_code}, but not as this drive."
+    return {"reachable": False, "tunnel": status, "detail": detail}
 
 
 @app.get("/api/admin/settings")

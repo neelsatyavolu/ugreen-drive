@@ -2,9 +2,9 @@
  * ugreen-drive — file browser front end.
  * Talks to the FastAPI backend in api.js and renders the Blackletter UI (DESIGN.md).
  */
-import { bindEmailSignIn } from "./email-sign-in.js?v=20261129-ledger";
-import * as api from "./api.js?v=20261129-ledger";
-import { ApiError } from "./api.js?v=20261129-ledger";
+import { bindEmailSignIn } from "./email-sign-in.js?v=20261129-setup";
+import * as api from "./api.js?v=20261129-setup";
+import { ApiError } from "./api.js?v=20261129-setup";
 import {
   describeKind,
   displayName,
@@ -21,9 +21,9 @@ import {
   isUnderRecycle,
   pathParts,
   previewKind,
-} from "./format.js?v=20261129-ledger";
-import { $, el, icon, show } from "./dom.js?v=20261129-ledger";
-import { openSettingsModal } from "./settings.js?v=20261129-ledger";
+} from "./format.js?v=20261129-setup";
+import { $, el, icon, show } from "./dom.js?v=20261129-setup";
+import { openSettingsModal } from "./settings.js?v=20261129-setup";
 import {
   setQuickScope,
   listFavorites,
@@ -32,7 +32,7 @@ import {
   listRecents,
   pushRecent,
   removePath,
-} from "./quick.js?v=20261129-ledger";
+} from "./quick.js?v=20261129-setup";
 
 const THEME_KEY = "ifd-theme";
 const VIEW_KEY = "ifd-view";
@@ -1265,6 +1265,14 @@ function showBrowser() {
     show($("admin-link"), true);
   }
   show($("btn-settings"), state.isAdmin);
+  if (me.setup_needed) openSetupScreen();
+}
+
+/** First-run setup (admins): its own module, loaded only when needed. */
+function openSetupScreen() {
+  import("./setup.js?v=20261129-setup")
+    .then(({ openSetup }) => openSetup({ toast, onDone: (name) => applyDriveName(name) }))
+    .catch(() => toast("Couldn't open setup.", "error"));
 }
 
 /* ---------------------------------------------------------------------------
@@ -2468,7 +2476,7 @@ function openPreview(item) {
     downloadItems([item]);
     return;
   }
-  import("./viewer.js?v=20261129-ledger").then(({ openPreview: openViewer }) => {
+  import("./viewer.js?v=20261129-setup").then(({ openPreview: openViewer }) => {
     openViewer(item, {
       siblings: visibleItems().filter((entry) => previewKind(entry)),
       downloadUrl: api.downloadUrl,
@@ -4656,6 +4664,10 @@ function bindEvents() {
       toast,
       shares: state.shares,
       onSaved: (saved) => applyDriveName(saved?.values?.drive_name),
+      openSetup: () => {
+        closeModal();
+        openSetupScreen();
+      },
     }),
   );
   $("btn-finder")?.addEventListener("click", () => openFinderConnectModal());
