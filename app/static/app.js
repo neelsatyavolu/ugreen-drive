@@ -2,9 +2,9 @@
  * ugreen-drive — file browser front end.
  * Talks to the FastAPI backend in api.js and renders the Blackletter UI (DESIGN.md).
  */
-import { bindEmailSignIn } from "./email-sign-in.js?v=20261101-blackletter";
-import * as api from "./api.js?v=20261101-blackletter";
-import { ApiError } from "./api.js?v=20261101-blackletter";
+import { bindEmailSignIn } from "./email-sign-in.js?v=20261129-ledger";
+import * as api from "./api.js?v=20261129-ledger";
+import { ApiError } from "./api.js?v=20261129-ledger";
 import {
   describeKind,
   displayName,
@@ -21,9 +21,9 @@ import {
   isUnderRecycle,
   pathParts,
   previewKind,
-} from "./format.js?v=20261101-blackletter";
-import { $, el, icon, show } from "./dom.js?v=20261101-blackletter";
-import { openSettingsModal } from "./settings.js?v=20261101-blackletter";
+} from "./format.js?v=20261129-ledger";
+import { $, el, icon, show } from "./dom.js?v=20261129-ledger";
+import { openSettingsModal } from "./settings.js?v=20261129-ledger";
 import {
   setQuickScope,
   listFavorites,
@@ -32,7 +32,7 @@ import {
   listRecents,
   pushRecent,
   removePath,
-} from "./quick.js?v=20261101-blackletter";
+} from "./quick.js?v=20261129-ledger";
 
 const THEME_KEY = "ifd-theme";
 const VIEW_KEY = "ifd-view";
@@ -670,7 +670,7 @@ function applyTheme(mode) {
   const schemeMeta = document.getElementById("meta-color-scheme");
   const colorMeta = document.getElementById("meta-theme-color");
   if (schemeMeta) schemeMeta.setAttribute("content", light ? "light" : "dark");
-  if (colorMeta) colorMeta.setAttribute("content", light ? "#FCFCFD" : "#000000");
+  if (colorMeta) colorMeta.setAttribute("content", light ? "#F7F5EF" : "#0E0E0D");
 
   const icon = $("theme-icon");
   if (icon) icon.setAttribute("href", m === "system" ? "#i-monitor" : m === "light" ? "#i-sun" : "#i-moon");
@@ -2468,7 +2468,7 @@ function openPreview(item) {
     downloadItems([item]);
     return;
   }
-  import("./viewer.js?v=20261101-blackletter").then(({ openPreview: openViewer }) => {
+  import("./viewer.js?v=20261129-ledger").then(({ openPreview: openViewer }) => {
     openViewer(item, {
       siblings: visibleItems().filter((entry) => previewKind(entry)),
       downloadUrl: api.downloadUrl,
