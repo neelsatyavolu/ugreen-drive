@@ -4,9 +4,9 @@
  * other people get in. Opens on its own until it is finished or skipped; Settings
  * can open it again. Everything is saved through /api/admin/settings.
  */
-import * as api from "./api.js?v=20261129-setup";
-import { ApiError } from "./api.js?v=20261129-setup";
-import { el, icon } from "./dom.js?v=20261129-setup";
+import * as api from "./api.js?v=20261129-review";
+import { ApiError } from "./api.js?v=20261129-review";
+import { el, icon } from "./dom.js?v=20261129-review";
 
 const STEPS = ["Name", "Away from home", "People", "Done"];
 const TUNNEL_WAIT_MS = 30000;
@@ -183,24 +183,27 @@ export async function openSetup(ui) {
 
   // Navigation ---------------------------------------------------------------
 
+  /** "saved" when done, "invalid" when a field needs fixing, "unverified" when saved but not reachable yet. */
   async function saveRemote() {
     if (!remote) {
-      if (status.tunnel.configured) await save({ clear: ["tunnel_token"] });
-      return true;
+      // Home only: drop the tunnel and the public address, so links and emails use the LAN address.
+      await save({ public_base_url: "", clear: status.tunnel.configured ? ["tunnel_token"] : [] });
+      publicUrl.value = "";
+      return "saved";
     }
     const values = { public_base_url: publicUrl.value.trim() };
     if (token.value.trim()) values.tunnel_token = token.value.trim();
     if (!values.public_base_url.startsWith("https://")) {
       showError("Add the public address, starting with https://");
-      return false;
+      return "invalid";
     }
     if (!values.tunnel_token && !status.tunnel.configured) {
       showError("Paste the install command or token from Cloudflare.");
-      return false;
+      return "invalid";
     }
     await save(values);
     token.value = "";
-    return waitForTunnel();
+    return (await waitForTunnel()) ? "saved" : "unverified";
   }
 
   async function waitForTunnel() {
@@ -234,11 +237,15 @@ export async function openSetup(ui) {
     next.disabled = true;
     try {
       if (step === 0) await save({ drive_name: name.value.trim() });
-      if (step === 1 && !(await saveRemote())) {
-        // Let people carry on with a tunnel that is still coming up.
-        next.textContent = "Continue anyway";
-        next.onclick = () => go(2);
-        return;
+      if (step === 1) {
+        const result = await saveRemote();
+        if (result === "invalid") return;
+        if (result === "unverified") {
+          // Saved, but not reachable yet: let people carry on with a tunnel that is still coming up.
+          next.textContent = "Continue anyway";
+          next.onclick = () => go(2);
+          return;
+        }
       }
       if (step === STEPS.length - 1) return finish();
       go(step + 1);
@@ -273,7 +280,15 @@ export async function openSetup(ui) {
     next.onclick = onNext;
   }
 
+  // Editing the remote fields after a failed check goes back to "Save and check".
+  for (const field of [token, publicUrl]) {
+    field.addEventListener("input", () => {
+      next.textContent = "Save and check";
+      next.onclick = onNext;
+    });
+  }
   back.addEventListener("click", () => go(Math.max(0, step - 1)));
+
   skip.addEventListener("click", finish);
   root.addEventListener("keydown", (event) => {
     if (event.key === "Enter" && event.target instanceof HTMLInputElement && event.target.type !== "radio") {

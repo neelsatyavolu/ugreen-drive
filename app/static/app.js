@@ -2,9 +2,9 @@
  * ugreen-drive — file browser front end.
  * Talks to the FastAPI backend in api.js and renders the Blackletter UI (DESIGN.md).
  */
-import { bindEmailSignIn } from "./email-sign-in.js?v=20261129-setup";
-import * as api from "./api.js?v=20261129-setup";
-import { ApiError } from "./api.js?v=20261129-setup";
+import { bindEmailSignIn } from "./email-sign-in.js?v=20261129-review";
+import * as api from "./api.js?v=20261129-review";
+import { ApiError } from "./api.js?v=20261129-review";
 import {
   describeKind,
   displayName,
@@ -21,9 +21,9 @@ import {
   isUnderRecycle,
   pathParts,
   previewKind,
-} from "./format.js?v=20261129-setup";
-import { $, el, icon, show } from "./dom.js?v=20261129-setup";
-import { openSettingsModal } from "./settings.js?v=20261129-setup";
+} from "./format.js?v=20261129-review";
+import { $, el, icon, show } from "./dom.js?v=20261129-review";
+import { openSettingsModal } from "./settings.js?v=20261129-review";
 import {
   setQuickScope,
   listFavorites,
@@ -32,7 +32,7 @@ import {
   listRecents,
   pushRecent,
   removePath,
-} from "./quick.js?v=20261129-setup";
+} from "./quick.js?v=20261129-review";
 
 const THEME_KEY = "ifd-theme";
 const VIEW_KEY = "ifd-view";
@@ -1270,7 +1270,7 @@ function showBrowser() {
 
 /** First-run setup (admins): its own module, loaded only when needed. */
 function openSetupScreen() {
-  import("./setup.js?v=20261129-setup")
+  import("./setup.js?v=20261129-review")
     .then(({ openSetup }) => openSetup({ toast, onDone: (name) => applyDriveName(name) }))
     .catch(() => toast("Couldn't open setup.", "error"));
 }
@@ -2476,7 +2476,7 @@ function openPreview(item) {
     downloadItems([item]);
     return;
   }
-  import("./viewer.js?v=20261129-setup").then(({ openPreview: openViewer }) => {
+  import("./viewer.js?v=20261129-review").then(({ openPreview: openViewer }) => {
     openViewer(item, {
       siblings: visibleItems().filter((entry) => previewKind(entry)),
       downloadUrl: api.downloadUrl,

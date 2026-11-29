@@ -165,11 +165,11 @@ def test_retention_round_trips_and_rejects_odd_values():
         recycle_purge.set_days(45)
 
 
-def test_corrupt_settings_file_falls_back_to_default():
+def test_corrupt_settings_file_purges_nothing():
     from config import get_settings
 
     Path(get_settings().recycle_settings_path).write_text("{not json")
-    assert recycle_purge.get_days() == 30
+    assert recycle_purge.get_days() == 0
 
 
 def test_run_daily_uses_setting_and_never_skips(tmp_path, monkeypatch):
@@ -203,16 +203,48 @@ def test_settings_api_admin_only(client):
 def test_run_daily_covers_every_shared_folder(tmp_path, monkeypatch):
     import shares
 
-    roots = {name: tmp_path / name for name in ("Family", "Media")}
+    roots = {name: tmp_path / name for name in ("Family", "Media", "Hidden")}
     for root in roots.values():
         (root / "#recycle").mkdir(parents=True)
-        old = root / "#recycle" / "old.txt"
-        old.write_text("x")
-    monkeypatch.setattr(shares, "discover_share_ids", lambda: [*roots, "Gone"])
-    monkeypatch.setattr(shares, "share_path",
-                        lambda share: roots[share] if share in roots else (_ for _ in ()).throw(KeyError(share)))
+        (root / "#recycle" / "old.txt").write_text("x")
+    table = {name: {"container_path": root, "browseable": name != "Hidden"} for name, root in roots.items()}
+    table["Gone"] = {"container_path": tmp_path / "missing", "browseable": True}
+    monkeypatch.setattr(shares, "_load_samba_shares", lambda: table)
     monkeypatch.setattr(recycle_purge.time, "time", lambda: 10**10)
     recycle_purge.set_days(7)
     report = recycle_purge.run_daily()
-    assert report.removed == 2
+    assert report.removed == 3
     assert not any((root / "#recycle" / "old.txt").exists() for root in roots.values())
+
+
+def test_symlinked_bin_is_never_followed(tmp_path):
+    outside = tmp_path / "Other share"
+    outside.mkdir()
+    (outside / "precious.txt").write_text("keep me")
+    share = tmp_path / "share"
+    share.mkdir()
+    (share / "#recycle").symlink_to(outside, target_is_directory=True)
+    report = purge(share / "#recycle")
+    assert report.removed == 0
+    assert (outside / "precious.txt").read_text() == "keep me"
+
+
+def test_existing_installs_keep_recycle_forever_on_upgrade(tmp_path, monkeypatch):
+    from config import get_settings
+
+    monkeypatch.setattr(get_settings(), "config_dir", str(tmp_path))
+    (tmp_path / "settings.json").write_text("{}")
+    recycle_purge.keep_existing_installs_forever()
+    assert recycle_purge.get_days() == 0
+
+
+def test_new_installs_start_at_the_default(tmp_path, monkeypatch):
+    from config import get_settings
+
+    monkeypatch.setattr(get_settings(), "config_dir", str(tmp_path))
+    recycle_purge.keep_existing_installs_forever()
+    assert recycle_purge.get_days() == 30
+    recycle_purge.set_days(90)
+    (tmp_path / "settings.json").write_text("{}")
+    recycle_purge.keep_existing_installs_forever()
+    assert recycle_purge.get_days() == 90

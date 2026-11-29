@@ -22,6 +22,7 @@ import datetime as dt
 import json
 import logging
 import os
+import stat
 import threading
 import time
 from dataclasses import dataclass, field
@@ -60,43 +61,67 @@ def _ctime(st: os.stat_result) -> float:
     return st.st_ctime
 
 
-def _list(path: Path) -> list[tuple[Path, os.stat_result]]:
-    """Snapshot a folder's entries and their stats before anything is removed."""
+_DIR_FLAGS = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | getattr(os, "O_CLOEXEC", 0)
+
+
+def _list(dir_fd: int) -> list[tuple[str, os.stat_result]]:
+    """Snapshot a folder's entries and their stats (never following links) before anything is removed."""
     with fsops.as_root():
-        with os.scandir(path) as it:
-            return [(Path(e.path), e.stat(follow_symlinks=False)) for e in it]
+        # scandir on a descriptor: entries are read relative to the folder that was
+        # opened, so a folder swapped for a symlink mid-run can't redirect the walk.
+        with os.scandir(os.dup(dir_fd)) as it:
+            return [(e.name, e.stat(follow_symlinks=False)) for e in it]
 
 
-def _purge_dir(path: Path, newest: float, cutoff: float, deleted_at: DeletedAt,
+def _open_dir(name: str | Path, dir_fd: int | None = None) -> int:
+    with fsops.as_root():
+        return os.open(name, _DIR_FLAGS, dir_fd=dir_fd)
+
+
+def _purge_dir(dir_fd: int, label: str, newest: float, cutoff: float, deleted_at: DeletedAt,
                report: PurgeReport, *, at_root: bool = False) -> bool:
-    """Purge expired entries under `path`. True when `path` is left empty."""
+    """Purge expired entries in the open folder `dir_fd`. True when it is left empty.
+
+    Every step is relative to an already-open folder descriptor and refuses to
+    follow symlinks (O_NOFOLLOW for folders, unlink for links), so the purge,
+    which runs as root, only ever deletes inside the bin it started from.
+    """
     try:
-        entries = _list(path)
+        entries = _list(dir_fd)
     except OSError as e:
-        report.errors.append(f"{path}: {e}")
+        report.errors.append(f"{label}: {e}")
         return False
     left = 0
-    for child, st in entries:
-        if at_root and child.name in KEEP_AT_ROOT:
+    for name, st in entries:
+        child = f"{label}/{name}"
+        if at_root and name in KEEP_AT_ROOT:
             left += 1
             continue
         when = max(newest, deleted_at(st))
-        is_dir = os.path.isdir(child) and not os.path.islink(child)
-        if is_dir:
-            emptied = _purge_dir(child, when, cutoff, deleted_at, report)
-            if not (emptied and when < cutoff and _remove(child, os.rmdir, 0, report)):
+        if stat.S_ISDIR(st.st_mode):
+            try:
+                child_fd = _open_dir(name, dir_fd)
+            except OSError as e:  # replaced by a link or removed since the listing
+                report.errors.append(f"{child}: {e}")
                 left += 1
-        elif not (when < cutoff and _remove(child, os.unlink, st.st_size, report)):
+                continue
+            try:
+                emptied = _purge_dir(child_fd, child, when, cutoff, deleted_at, report)
+            finally:
+                os.close(child_fd)
+            if not (emptied and when < cutoff and _remove(child, lambda: os.rmdir(name, dir_fd=dir_fd), 0, report)):
+                left += 1
+        elif not (when < cutoff and _remove(child, lambda: os.unlink(name, dir_fd=dir_fd), st.st_size, report)):
             left += 1
     return left == 0
 
 
-def _remove(path: Path, op: Callable[[Path], None], size: int, report: PurgeReport) -> bool:
+def _remove(label: str, op: Callable[[], None], size: int, report: PurgeReport) -> bool:
     try:
         with fsops.as_root():
-            op(path)
+            op()
     except OSError as e:
-        report.errors.append(f"{path}: {e}")
+        report.errors.append(f"{label}: {e}")
         return False
     report.removed += 1
     report.bytes += size
@@ -105,11 +130,26 @@ def _remove(path: Path, op: Callable[[Path], None], size: int, report: PurgeRepo
 
 def purge_expired(bin_dir: Path, now: float, max_age_s: float,
                   deleted_at: DeletedAt = _ctime) -> PurgeReport:
-    """Remove every entry in `bin_dir` deleted more than `max_age_s` ago."""
+    """Remove every entry in `bin_dir` deleted more than `max_age_s` ago.
+
+    A `#recycle` that is a symlink (or anything but a real folder) is skipped:
+    anyone who can write to a share could otherwise point it somewhere else.
+    """
     report = PurgeReport()
-    if not bin_dir.is_dir():
+    try:
+        root_fd = _open_dir(bin_dir)
+    except FileNotFoundError:
         return report
-    _purge_dir(bin_dir, 0.0, now - max_age_s, deleted_at, report, at_root=True)
+    except OSError as e:
+        if os.path.islink(bin_dir):
+            log.warning("Recycle purge skipped %s: it is a symlink", bin_dir)
+        else:
+            report.errors.append(f"{bin_dir}: {e}")
+        return report
+    try:
+        _purge_dir(root_fd, str(bin_dir), 0.0, now - max_age_s, deleted_at, report, at_root=True)
+    finally:
+        os.close(root_fd)
     return report
 
 
@@ -133,9 +173,10 @@ def get_days() -> int:
     except FileNotFoundError:
         return DEFAULT_DAYS
     except (OSError, ValueError, TypeError, KeyError) as e:
-        log.warning("Recycle settings unreadable (%s); using %d days", e, DEFAULT_DAYS)
-        return DEFAULT_DAYS
-    return days if days in CHOICES else DEFAULT_DAYS
+        # It may have said "never": don't delete anything on a guess.
+        log.warning("Recycle settings unreadable (%s); not purging until an admin saves them", e)
+        return 0
+    return days if days in CHOICES else 0
 
 
 def set_days(days: int, by: str = "") -> int:
@@ -156,19 +197,32 @@ def set_days(days: int, by: str = "") -> int:
 
 
 def _share_roots() -> list[Path]:
-    """Every shared folder's root on disk (personal folders are left to their owners)."""
+    """Every shared folder's root on disk, hidden ones included (personal folders are left to their owners)."""
     import shares  # local import: shares pulls in settings that tests patch late
 
     roots: list[Path] = []
-    for share in shares.discover_share_ids():
-        try:
-            root = shares.share_path(share)
-        except Exception as e:  # a missing or unmapped share must not stop the others
-            log.warning("Recycle purge skipped share %s: %s", share, e)
-            continue
+    for share, meta in shares._load_samba_shares().items():
+        root = Path(meta["container_path"])
         if root.is_dir() and root not in roots:
             roots.append(root)
+        elif not root.is_dir():
+            log.info("Recycle purge skipped share %s: %s is not a folder", share, root)
     return roots
+
+
+def keep_existing_installs_forever() -> None:
+    """Drives that were running before auto-delete existed keep Recycle forever until an
+    admin picks a period; new installs start at the default. An install counts as
+    existing when an admin has already saved Settings (settings.json)."""
+    path = _settings_path()
+    config = Path(get_settings().config_dir)
+    try:
+        with fsops.as_root():
+            existing = not path.exists() and (config / "settings.json").exists()
+    except OSError:
+        return
+    if existing:
+        set_days(0, by="upgrade (kept Recycle as it was)")
 
 
 def run_daily() -> PurgeReport | None:
@@ -201,6 +255,7 @@ def start_worker() -> bool:
     global _worker
     if not get_settings().recycle_purge_enabled:
         return False
+    keep_existing_installs_forever()
     _stop.clear()
 
     def run() -> None:

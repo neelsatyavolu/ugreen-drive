@@ -1,9 +1,11 @@
 from __future__ import annotations
 
+import asyncio
 import base64
 import hashlib
 import hmac
 import json
+import logging
 from html import escape as html_escape
 import mimetypes
 import os
@@ -554,6 +556,12 @@ def api_admin_setup(request: Request) -> dict[str, Any]:
     """What the first-run setup page needs: name, addresses and the tunnel's state."""
     _require_admin(request)
     view = runtime_settings.admin_view(settings)
+    # One supervisor pass first, so a token saved a moment ago is already the one
+    # reported (never the previous connector's "connected").
+    try:
+        tunnel.supervisor().tick()
+    except Exception:
+        logging.getLogger("ugreen_drive.tunnel").exception("Tunnel supervisor pass failed")
     return {
         "drive_name": settings.drive_name,
         "public_base_url": view["values"]["public_base_url"],
@@ -569,7 +577,7 @@ def api_admin_setup(request: Request) -> dict[str, Any]:
 async def api_admin_setup_check(request: Request) -> dict[str, Any]:
     """Fetch the public address from the NAS itself and confirm it answers as this drive."""
     _require_admin(request)
-    base = (runtime_settings.load_file(settings)["values"].get("public_base_url") or "").rstrip("/")
+    base = settings.public_base_url.rstrip("/") if settings.public_base_url != settings.lan_origin else ""
     status = tunnel.status()
     if not base:
         return {"reachable": False, "tunnel": status, "detail": "Add the public address first."}
@@ -577,25 +585,38 @@ async def api_admin_setup_check(request: Request) -> dict[str, Any]:
         return {"reachable": False, "tunnel": status,
                 "detail": "The public address should start with https:// (Cloudflare adds it)."}
     try:
-        async with httpx.AsyncClient(timeout=10, follow_redirects=False) as client:
-            r = await client.get(f"{base}/api/health", headers={"Cache-Control": "no-cache"})
-    except httpx.HTTPError as e:
+        code, raw = await asyncio.wait_for(_fetch_small(f"{base}/api/health"), timeout=15)
+    except (httpx.HTTPError, asyncio.TimeoutError) as e:
         return {"reachable": False, "tunnel": status, "detail": f"{base} didn't answer ({type(e).__name__})."}
     try:
-        body = r.json()
+        body = json.loads(raw)
     except ValueError:
+        body = None
+    if not isinstance(body, dict):
         body = {}
-    if r.status_code == 200 and body.get("drive") == _drive_instance_id():
+    if code == 200 and body.get("drive") == _drive_instance_id():
         return {"reachable": True, "tunnel": status, "detail": f"{base} reaches this drive."}
-    if r.status_code in (502, 503, 530) or (r.status_code >= 500 and not body):
-        detail = (f"{base} answers, but Cloudflare can't reach the drive ({r.status_code}). "
+    if code in (502, 503, 530) or (code >= 500 and not body):
+        detail = (f"{base} answers, but Cloudflare can't reach the drive ({code}). "
                   f"Check that the tunnel's service is http://localhost:{settings.web_port}.")
-    elif r.status_code in (301, 302, 303, 307, 308, 401, 403):
-        detail = (f"{base} answered {r.status_code}. If Cloudflare Access protects it, "
+    elif code in (301, 302, 303, 307, 308, 401, 403):
+        detail = (f"{base} answered {code}. If Cloudflare Access protects it, "
                   "allow /api/health or check from a browser instead.")
     else:
-        detail = f"{base} answered {r.status_code}, but not as this drive."
+        detail = f"{base} answered {code}, but not as this drive."
     return {"reachable": False, "tunnel": status, "detail": detail}
+
+
+async def _fetch_small(url: str, limit: int = 4096) -> tuple[int, bytes]:
+    """GET `url` without redirects and keep at most `limit` bytes of the body."""
+    async with httpx.AsyncClient(timeout=10, follow_redirects=False) as client:
+        async with client.stream("GET", url, headers={"Cache-Control": "no-cache"}) as r:
+            raw = b""
+            async for chunk in r.aiter_bytes():
+                raw += chunk
+                if len(raw) >= limit:
+                    break
+            return r.status_code, raw[:limit]
 
 
 @app.get("/api/admin/settings")

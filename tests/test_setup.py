@@ -1,4 +1,6 @@
 """First-run setup: the tunnel token setting, setup status and the public-address check."""
+import asyncio
+import json
 import sys
 from pathlib import Path
 
@@ -101,43 +103,49 @@ def test_check_needs_an_https_public_address(admin, s):
     assert "https://" in _check(admin)["detail"]
 
 
-class _FakeClient:
-    def __init__(self, response=None, error=None):
-        self.response, self.error, self.urls = response, error, []
+def _answer(code=200, body=b"", error=None):
+    seen = []
 
-    def __call__(self, *a, **kw):
-        return self
+    async def fetch(url, limit=4096):
+        seen.append(url)
+        if error:
+            raise error
+        return code, body
 
-    async def __aenter__(self):
-        return self
-
-    async def __aexit__(self, *a):
-        return False
-
-    async def get(self, url, **kw):
-        self.urls.append(url)
-        if self.error:
-            raise self.error
-        return self.response
+    fetch.seen = seen
+    return fetch
 
 
 def test_check_confirms_the_public_address_reaches_this_drive(admin, s, monkeypatch):
     runtime_settings.update({"public_base_url": "https://drive.example.com"}, None, s)
-    fake = _FakeClient(httpx.Response(200, json={"status": "ok", "drive": main._drive_instance_id()}))
-    monkeypatch.setattr(main.httpx, "AsyncClient", fake)
+    fake = _answer(200, json.dumps({"status": "ok", "drive": main._drive_instance_id()}).encode())
+    monkeypatch.setattr(main, "_fetch_small", fake)
     result = _check(admin)
     assert result["reachable"] is True
-    assert fake.urls == ["https://drive.example.com/api/health"]
+    assert fake.seen == ["https://drive.example.com/api/health"]
 
 
 def test_check_spots_another_site_a_dead_tunnel_and_no_answer(admin, s, monkeypatch):
     runtime_settings.update({"public_base_url": "https://drive.example.com"}, None, s)
-    monkeypatch.setattr(main.httpx, "AsyncClient",
-                        _FakeClient(httpx.Response(200, json={"status": "ok", "drive": "someone-else"})))
+    monkeypatch.setattr(main, "_fetch_small", _answer(200, b'{"status": "ok", "drive": "someone-else"}'))
     assert "not as this drive" in _check(admin)["detail"]
-    monkeypatch.setattr(main.httpx, "AsyncClient", _FakeClient(httpx.Response(530, text="")))
+    monkeypatch.setattr(main, "_fetch_small", _answer(200, b"[]"))
+    assert "not as this drive" in _check(admin)["detail"]
+    monkeypatch.setattr(main, "_fetch_small", _answer(530))
     assert "localhost:8790" in _check(admin)["detail"]
-    monkeypatch.setattr(main.httpx, "AsyncClient", _FakeClient(error=httpx.ConnectError("no route")))
+    monkeypatch.setattr(main, "_fetch_small", _answer(error=httpx.ConnectError("no route")))
     result = _check(admin)
     assert result["reachable"] is False
     assert "didn't answer" in result["detail"]
+
+
+def test_fetch_small_keeps_only_the_first_bytes(monkeypatch):
+    def handler(request):
+        return httpx.Response(200, content=b"x" * 100_000)
+
+    real = httpx.AsyncClient
+    monkeypatch.setattr(main.httpx, "AsyncClient",
+                        lambda **kw: real(transport=httpx.MockTransport(handler), **kw))
+    code, raw = asyncio.run(main._fetch_small("https://drive.example.com/api/health", limit=4096))
+    assert code == 200
+    assert len(raw) == 4096

@@ -103,15 +103,19 @@ class TunnelSupervisor:
             return
         env = {**os.environ, "TUNNEL_TOKEN": token}
         try:
-            proc = subprocess.Popen(
-                [binary, "tunnel", "--no-autoupdate", "run"],
-                env=env,
-                stdin=subprocess.DEVNULL,
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.PIPE,
-                text=True,
-                bufsize=1,
-            )
+            # as_root: as_user() switches the whole process's euid while a file
+            # operation runs, so without the lock cloudflared could be forked as
+            # whichever NAS user's request was in flight.
+            with _as_root():
+                proc = subprocess.Popen(
+                    [binary, "tunnel", "--no-autoupdate", "run"],
+                    env=env,
+                    stdin=subprocess.DEVNULL,
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.PIPE,
+                    text=True,
+                    bufsize=1,
+                )
         except OSError as e:
             st.error = f"Could not start cloudflared: {e}"
             st.next_start = self._clock() + st.backoff_s
@@ -142,18 +146,24 @@ class TunnelSupervisor:
                     st.error = _short_error(line)
 
     def _stop_locked(self) -> None:
+        """Stop cloudflared. The handle is only dropped once the process has exited,
+        so a failed signal is retried on the next pass instead of orphaning it."""
         st = self._state
-        proc, st.proc = st.proc, None
+        proc = st.proc
         st.connected = False
-        if proc is None or proc.poll() is not None:
+        if proc is None:
             return
-        proc.terminate()
-        try:
-            proc.wait(timeout=10)
-        except subprocess.TimeoutExpired:
-            proc.kill()
-            proc.wait(timeout=5)
-        log.info("Tunnel stopped")
+        if proc.poll() is None:
+            with _as_root():  # signal a root-owned child with root's euid
+                proc.terminate()
+            try:
+                proc.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                with _as_root():
+                    proc.kill()
+                proc.wait(timeout=5)
+            log.info("Tunnel stopped")
+        st.proc = None
 
     def stop(self) -> None:
         with self._lock:
@@ -171,6 +181,12 @@ class TunnelSupervisor:
                 "error": st.error,
                 "restarts": st.restarts,
             }
+
+
+def _as_root():
+    import fsops  # local import: fsops pulls in settings
+
+    return fsops.as_root()
 
 
 def _short_error(line: str) -> str:

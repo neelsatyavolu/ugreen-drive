@@ -3,7 +3,7 @@
  * Every call throws ApiError on failure so callers can branch on status.
  */
 
-import { newTransfer, usesSecondConnection } from "./bulk.js?v=20261129-setup";
+import { newTransfer, usesSecondConnection } from "./bulk.js?v=20261129-review";
 
 export class ApiError extends Error {
   constructor(message, status) {
