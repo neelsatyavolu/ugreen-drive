@@ -37,6 +37,10 @@ class Settings(BaseSettings):
     cli_tokens_db_path: str = "/config/cli_tokens.sqlite3"
     config_dir: str = "/config"
 
+    # Daily 04:00 purge of old `#recycle` entries (app/recycle_purge.py); admins set the days.
+    recycle_purge_enabled: bool = True
+    recycle_settings_path: str = "/config/recycle_settings.json"
+
     session_cookie: str = "ugreen_drive_session"
     session_max_age: int = 60 * 60 * 24 * 5  # 5 days
 
