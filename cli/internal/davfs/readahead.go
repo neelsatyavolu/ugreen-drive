@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"sync/atomic"
+	"time"
 
 	"github.com/neelsatyavolu/ugreen-drive/cli/internal/api"
 )
@@ -24,6 +25,17 @@ import (
 // together share totalReadStreams downloads (the small first chunk doesn't
 // wait), so a folder of thumbnails can't swamp the link and stall listings.
 //
+// macOS's WebDAV client downloads the whole of every file it opens, at full
+// speed, and cancels when the file is closed. Finder opens each video in view
+// and each one selected for Quick Look, which needs only the header, the index
+// at the end and a frame (those come as small ranged reads of their own), and
+// closes it 2–4 s later. Each such download had pulled 40–65 MB, plus what the
+// parallel chunks had fetched ahead (about 1 GB for a folder of shows), and
+// that filled the link so Finder hung. So a paced read (a video's open-ended
+// download) fetches past its first two chunks at no more than paceRate for its
+// first paceFor, in 1 MiB chunks: it keeps moving, so nothing waits on it for
+// long, and a copy runs at full speed after that.
+//
 // Every chunk must come from the same version of the file (ETag, Last-Modified,
 // size) as the bytes already read; otherwise the read fails instead of
 // stitching an old and a new version together.
@@ -33,7 +45,18 @@ const (
 	readWindow       = 12
 	smallRead        = readChunk
 	totalReadStreams = 8
+	paceRate         = 8 << 20 // bytes per second
+	paceFor          = 2 * time.Second
 )
+
+// paceDelay is how long after the start of a paced read a chunk starting
+// ahead bytes past the first two chunks may start.
+func paceDelay(ahead int64) time.Duration {
+	if ahead <= 0 {
+		return 0
+	}
+	return min(paceFor, time.Duration(float64(ahead)/paceRate*float64(time.Second)))
+}
 
 // chunkSize is the length of the i-th chunk of a parallel read.
 func chunkSize(i int) int64 {
@@ -91,12 +114,19 @@ func (d driveFile) Range(ctx context.Context, offset, length int64) ([]byte, str
 }
 
 // startReadAhead fetches bytes [from, end) of src in parallel chunks. slots,
-// if set, is shared by every read (see totalReadStreams).
-func startReadAhead(parent context.Context, src byteSource, from, end int64, version string, size int64, slots chan struct{}) *readAhead {
+// if set, is shared by every read (see totalReadStreams). paced starts it slow
+// (see paceRate).
+func startReadAhead(parent context.Context, src byteSource, from, end int64, version string, size int64, slots chan struct{}, paced bool) *readAhead {
 	ctx, cancel := context.WithCancel(parent)
+	started := time.Now()
+	head := from + chunkSize(0) + chunkSize(1)
 	var spans [][2]int64 // offset, length
 	for off := from; off < end; {
-		size := min(chunkSize(len(spans)), end-off)
+		size := chunkSize(len(spans))
+		if paced && off-from < paceRate*int64(paceFor/time.Second) {
+			size = min(size, 1<<20) // small while slow: less fetched for nothing at a close
+		}
+		size = min(size, end-off)
 		spans = append(spans, [2]int64{off, size})
 		off += size
 	}
@@ -119,6 +149,15 @@ func startReadAhead(parent context.Context, src byteSource, from, end int64, ver
 			case r.window <- struct{}{}: // freed when the reader takes a chunk
 			case <-ctx.Done():
 				return
+			}
+			if paced && i >= 2 {
+				if wait := time.Until(started.Add(paceDelay(span[0] - head))); wait > 0 {
+					select {
+					case <-time.After(wait):
+					case <-ctx.Done():
+						return
+					}
+				}
 			}
 			// Ramp: past the first two chunks, start one only while what is
 			// already fetched ahead of the reader is no more than it has read.

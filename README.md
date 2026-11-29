@@ -16,7 +16,7 @@ It's a fork of [InFocus Drive](https://github.com/neelsatyavolu/infocus-drive), 
 - **Previews.** Images, video and audio (with seeking), PDF, text and Markdown. Video thumbnails come from ffmpeg.
 - **Share links.** Expiring public links for a file or a whole folder.
 - **LAN fast path.** When your browser can reach the NAS directly, the drive switches to its LAN address and skips the tunnel.
-- **Mac app.** A menu-bar app keeps the drive mounted in Finder at home and away, signed in with your NAS account, with live upload progress and automatic updates. See [docs/MAC-APP.md](docs/MAC-APP.md).
+- **Mac app.** A menu-bar app keeps the drive mounted in Finder at home and away, signed in with your NAS account, with live upload progress, an optional hourly backup of a Mac folder to the drive, and automatic updates. See [docs/MAC-APP.md](docs/MAC-APP.md).
 - **Settings in the browser.** Name, public address, sign-in methods and linked people are set from the web UI, not config files.
 
 ## Set it up
