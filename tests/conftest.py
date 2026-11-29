@@ -23,9 +23,10 @@ for _key, _value in TEST_ENV.items():
 
 
 @pytest.fixture(autouse=True)
-def deployment_env(monkeypatch):
+def deployment_env(monkeypatch, tmp_path):
     for key, value in TEST_ENV.items():
         monkeypatch.setenv(key, value)
+    monkeypatch.setenv("RECYCLE_SETTINGS_PATH", str(tmp_path / "recycle_settings.json"))
     get_settings.cache_clear()
     yield
     get_settings.cache_clear()

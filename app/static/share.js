@@ -1,10 +1,10 @@
 /**
  * Public shared file / folder page. No Drive chrome, no session.
  */
-import { el, icon } from "./dom.js?v=20261101-blackletter";
-import { describeKind, displayName, formatSize, previewKind } from "./format.js?v=20261101-blackletter";
-import { enhanceMarkdownPreview, isMarkdown } from "./markdown.js?v=20261101-blackletter";
-import { createMediaPlayer } from "./player.js?v=20261101-blackletter";
+import { el, icon } from "./dom.js?v=20261129-review";
+import { describeKind, displayName, formatSize, previewKind } from "./format.js?v=20261129-review";
+import { enhanceMarkdownPreview, isMarkdown } from "./markdown.js?v=20261129-review";
+import { createMediaPlayer } from "./player.js?v=20261129-review";
 
 const THEME_KEY = "ifd-theme";
 const TEXT_LIMIT_BYTES = 1_500_000;
@@ -44,7 +44,7 @@ function applyTheme(mode) {
   const scheme = document.getElementById("meta-color-scheme");
   const color = document.getElementById("meta-theme-color");
   if (scheme) scheme.setAttribute("content", light ? "light" : "dark");
-  if (color) color.setAttribute("content", light ? "#FCFCFD" : "#000000");
+  if (color) color.setAttribute("content", light ? "#F7F5EF" : "#0E0E0D");
   const use = document.getElementById("share-theme-icon");
   if (use) use.setAttribute("href", m === "system" ? "#i-monitor" : m === "light" ? "#i-sun" : "#i-moon");
   const btn = document.getElementById("share-theme");

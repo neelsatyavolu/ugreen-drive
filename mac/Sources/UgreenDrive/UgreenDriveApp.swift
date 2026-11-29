@@ -45,6 +45,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
         MoveToApplications.offerIfNeeded()
         _ = drive // start connecting now, whether or not any UI is visible
         drive.updater.start(drive: drive)
+        drive.backup.start(drive: drive)
         MenuActions.shared.drive = drive
         // Start at login passes --background: stay quiet. Opening the app
         // yourself (Finder, Spotlight, Launchpad) shows the window.
@@ -107,7 +108,7 @@ struct MenuBarIcon: View {
     }
 
     private var symbol: String {
-        if drive.transfers.contains(where: { $0.state == .active }) { return "arrow.up.circle" }
+        if drive.transfers.contains(where: { $0.state == .active }) || drive.backup.isRunning { return "arrow.up.circle" }
         switch drive.summary.1 {
         case .ok: return "externaldrive.fill"
         case .problem: return "externaldrive.badge.exclamationmark"

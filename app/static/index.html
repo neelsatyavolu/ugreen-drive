@@ -4,46 +4,46 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <meta name="color-scheme" content="dark" id="meta-color-scheme" />
-  <meta name="theme-color" content="#000000" id="meta-theme-color" />
+  <meta name="theme-color" content="#0E0E0D" id="meta-theme-color" />
   <title>Drive</title>
-  <link rel="icon" type="image/png" sizes="32x32" href="/assets/favicon-32.png?v=20261101-blackletter" />
-  <link rel="apple-touch-icon" href="/assets/apple-touch-icon.png?v=20261101-blackletter" />
+  <link rel="icon" type="image/png" sizes="32x32" href="/assets/favicon-32.png?v=20261129-review" />
+  <link rel="apple-touch-icon" href="/assets/apple-touch-icon.png?v=20261129-review" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link rel="modulepreload" href="/assets/app.js?v=20261101-blackletter" />
-  <link rel="modulepreload" href="/assets/api.js?v=20261101-blackletter" />
-  <link rel="modulepreload" href="/assets/format.js?v=20261101-blackletter" />
-  <link rel="modulepreload" href="/assets/dom.js?v=20261101-blackletter" />
-  <link rel="modulepreload" href="/assets/quick.js?v=20261101-blackletter" />
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500&amp;family=Geist+Mono:wght@400&amp;display=swap" />
+  <link rel="modulepreload" href="/assets/app.js?v=20261129-review" />
+  <link rel="modulepreload" href="/assets/api.js?v=20261129-review" />
+  <link rel="modulepreload" href="/assets/format.js?v=20261129-review" />
+  <link rel="modulepreload" href="/assets/dom.js?v=20261129-review" />
+  <link rel="modulepreload" href="/assets/quick.js?v=20261129-review" />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;1,6..72,400&amp;family=Geist:wght@400;500&amp;family=Geist+Mono:wght@400;500&amp;display=swap" />
   <!-- Critical theme paint before app.css — stops reload FOUC (light sidebar / dark main). -->
   <style id="ugd-theme-critical">
-    html, body { margin: 0; background: #000000; color: #FCFDFF; color-scheme: dark; }
-    html.light, html.light body { background: #FCFCFD; color: #0A0A0C; color-scheme: light; }
+    html, body { margin: 0; background: #0E0E0D; color: #F2F0EA; color-scheme: dark; }
+    html.light, html.light body { background: #F7F5EF; color: #16161A; color-scheme: light; }
     /* Sidebar uses --sb-* once CSS loads; pin shell bg so sticky rail never flashes white. */
-    .sidebar { background: #000000 !important; }
-    html.light .sidebar { background: #FCFCFD !important; }
+    .sidebar { background: #0E0E0D !important; }
+    html.light .sidebar { background: #F7F5EF !important; }
     /* Boot splash: paints before JS/CSS modules so cold loads aren't a blank black page. */
     .boot {
       position: fixed; inset: 0; z-index: 9999;
       display: flex; flex-direction: column; align-items: center; justify-content: center;
-      gap: 18px; background: #000000; color: #FCFDFF;
+      gap: 18px; background: #0E0E0D; color: #F2F0EA;
       font-family: "Geist", ui-sans-serif, system-ui, sans-serif;
       transition: opacity .18s cubic-bezier(0.16, 1, 0.3, 1), visibility .18s cubic-bezier(0.16, 1, 0.3, 1);
     }
     .boot[hidden] { display: none !important; }
     .boot.is-done { opacity: 0; visibility: hidden; pointer-events: none; }
-    html.light .boot { background: #FCFCFD; color: #0A0A0C; }
+    html.light .boot { background: #F7F5EF; color: #16161A; }
     .boot__mark { display: flex; align-items: center; gap: 12px; }
     .boot__square { width: 14px; height: 14px; background: #4C8DFF; border-radius: 4px; display: block; }
     .boot__mark span[data-drive-name] {
-      font-weight: 500; letter-spacing: -0.02em; font-size: 21px; line-height: 1; color: inherit;
+      font-family: "Newsreader", Georgia, serif; font-weight: 500; font-size: 21px; line-height: 1; color: inherit;
     }
     .boot__label {
       font-size: 13px; font-weight: 400;
-      color: #888E90;
+      color: rgba(242,240,234,.55);
     }
-    html.light .boot__label { color: #7A7F82; }
+    html.light .boot__label { color: rgba(22,22,26,.64); }
     .boot__spin {
       width: 22px; height: 22px; border-radius: 50%;
       border: 2px solid rgba(76,141,255,.22);
@@ -56,7 +56,7 @@
       .boot { transition: none; }
     }
   </style>
-  <link rel="stylesheet" href="/assets/app.css?v=20261101-blackletter" />
+  <link rel="stylesheet" href="/assets/app.css?v=20261129-review" />
   <script>
     // Sync theme class + browser color-scheme before first paint (and after bfcache).
     (function () {
@@ -72,7 +72,7 @@
         var scheme = document.getElementById("meta-color-scheme");
         var color = document.getElementById("meta-theme-color");
         if (scheme) scheme.setAttribute("content", light ? "light" : "dark");
-        if (color) color.setAttribute("content", light ? "#FCFCFD" : "#000000");
+        if (color) color.setAttribute("content", light ? "#F7F5EF" : "#0E0E0D");
       }
       function saved() {
         try { return localStorage.getItem("ifd-theme"); } catch (e) { return null; }
@@ -133,6 +133,7 @@
   <symbol id="i-move" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 14 5-5-5-5"/><path d="M4 20v-7a4 4 0 0 1 4-4h12"/></symbol>
   <symbol id="i-trash" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M10 11v6M14 11v6"/></symbol>
   <!-- Soft-delete bin: tapered wastebasket (distinct from rectangular i-trash) -->
+  <symbol id="i-app" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="M2 8h20M6 4v4M10 4v4"/></symbol>
   <symbol id="i-recycle" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><path d="M4 7h16"/><path d="M18.5 7 17.3 19.2A2 2 0 0 1 15.3 21H8.7a2 2 0 0 1-2-1.8L5.5 7"/><path d="M10 11v5M14 11v5"/></symbol>
   <symbol id="i-gear" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></symbol>
   <symbol id="i-logout" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/></symbol>
@@ -168,7 +169,6 @@
       <span class="wordmark__name" data-drive-name>Drive</span>
     </div>
     <div class="login__pitch">
-      <span class="eyebrow">Ugreen NAS · Web drive</span>
       <h1 data-drive-name>Drive</h1>
       <p>Your NAS folders in the browser, with the same permissions you have in UGOS. Fast on the home network, and reachable from anywhere.</p>
     </div>
@@ -181,7 +181,6 @@
   <div class="login__panel">
     <!-- Default: sign-in -->
     <div class="login__form" id="login-signin">
-      <span class="eyebrow">Sign in</span>
       <h2>Sign in with your NAS account</h2>
       <p>Use the same username and password as the UGOS web interface.</p>
       <form class="login__nas" id="nas-form">
@@ -369,6 +368,9 @@
           <button type="button" class="btn btn--danger" id="btn-empty-recycle" hidden title="Permanently erase everything in Recycle (NAS admins)">
             <svg width="15" height="15"><use href="#i-recycle"></use></svg>Empty Recycle
           </button>
+          <button type="button" class="btn" id="btn-recycle-auto" hidden title="How long Recycle keeps deleted items (NAS admins)">
+            <svg width="15" height="15"><use href="#i-recycle"></use></svg>Auto-delete
+          </button>
           <div class="spacer"></div>
           <span class="count-label" id="count-label"></span>
           <button type="button" class="btn" id="btn-sort-by" title="Sort listing" aria-haspopup="menu" aria-expanded="false">
@@ -425,7 +427,7 @@
       <div class="state" id="state-empty" hidden>
         <div class="state__icon"><svg width="24" height="24"><use href="#i-folder"></use></svg></div>
         <div class="state__title">Nothing in here yet</div>
-        <p>This folder is empty. Drop files anywhere on this page to upload them, or start a folder for the next cut.</p>
+        <p>This folder is empty. Drop files anywhere on this page to upload them, or make a new folder.</p>
         <div class="state__actions">
           <button type="button" class="btn btn--primary" data-act="upload"><svg width="15" height="15"><use href="#i-upload"></use></svg>Upload</button>
           <button type="button" class="btn" data-act="newfolder"><svg width="15" height="15"><use href="#i-folder-plus"></use></svg>New folder</button>
@@ -519,6 +521,6 @@
 
 <input type="file" id="file-input" multiple hidden />
 <input type="file" id="folder-input" webkitdirectory directory multiple hidden />
-<script src="/assets/app.js?v=20261101-blackletter" type="module"></script>
+<script src="/assets/app.js?v=20261129-review" type="module"></script>
 </body>
 </html>

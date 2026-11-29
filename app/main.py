@@ -1,9 +1,11 @@
 from __future__ import annotations
 
+import asyncio
 import base64
 import hashlib
 import hmac
 import json
+import logging
 from html import escape as html_escape
 import mimetypes
 import os
@@ -38,6 +40,9 @@ from config import get_settings, require_strong_session_secret
 import personal_folders
 import runtime_settings
 from email_auth import router as email_auth_router
+import recycle_purge
+import transfer_tokens
+import tunnel
 from file_links import (
     DEFAULT_DAYS,
     MAX_DAYS,
@@ -102,10 +107,15 @@ async def lifespan(app):
     # process owns background jobs.
     if os.environ.get("IFD_UPLOAD_WORKER") != "1":
         personal_folders.start_worker()
+        recycle_purge.start_worker()
+        tunnel.start_worker()
     try:
         yield
     finally:
         personal_folders.stop_worker()
+        recycle_purge.stop_worker()
+        if os.environ.get("IFD_UPLOAD_WORKER") != "1":
+            tunnel.stop_worker()
 
 
 app = FastAPI(title="ugreen-drive", docs_url=None, redoc_url=None, lifespan=lifespan)
@@ -289,6 +299,19 @@ def api_lan_proof(request: Request, nonce: str = Query("", max_length=128)) -> d
     return {"proof": _lan_proof(nonce)}
 
 
+@app.post("/api/transfer-token")
+def api_transfer_token(request: Request) -> dict[str, Any]:
+    """A bearer for the page's second (cookie-less) bulk connection; see transfer_tokens.
+
+    Cookie only, and never alongside an Authorization header: block_cross_site_writes
+    skips its origin check for bearer requests, so one must not reach the cookie here.
+    """
+    if _bearer_token(request) is not None:
+        raise HTTPException(status_code=401, detail="Sign in to the Drive in this browser")
+    user = _require_session_user(request)
+    return {"token": transfer_tokens.mint(settings.session_secret, user), "expires_in": transfer_tokens.TTL_S}
+
+
 @app.post("/api/cli/lan-token")
 def api_cli_lan_token(request: Request, nonce: str = Form("", max_length=128),
                       proof: str = Form("", max_length=128)) -> dict[str, Any]:
@@ -337,6 +360,11 @@ def _require_user(request: Request) -> dict[str, Any]:
     token = _bearer_token(request)
     if token is None:
         return _require_session_user(request)
+    if token.startswith(transfer_tokens.PREFIX):
+        user = transfer_tokens.verify(settings.session_secret, token)
+        if user is None or request.url.path not in transfer_tokens.BULK_PATHS:
+            raise HTTPException(status_code=401, detail="Transfer sign-in expired")
+        return user
     if token.startswith(LAN_TOKEN_PREFIX):
         user = _lan_token_user(request, token)
         if user is None:
@@ -373,7 +401,7 @@ def _active_share(request: Request, user: dict[str, Any]) -> str:
     /api/me should omit the share header so a stale client default does not
     wipe a previously chosen share on reload.
     """
-    via_app = "cli_token_id" in user
+    via_app = "cli_token_id" in user or bool(user.get("transfer_token"))
     requested = (
         request.query_params.get("share")
         or request.headers.get("X-Drive-Share")
@@ -405,7 +433,14 @@ async def health() -> dict[str, str]:
     A hung sync health endpoint (all workers blocked on the process-wide FS lock)
     made the public site look fully down even though uvicorn was still running.
     """
-    return {"status": "ok"}
+    return {"status": "ok", "drive": _drive_instance_id()}
+
+
+def _drive_instance_id() -> str:
+    """A short id that is the same in every process of this install, so setup can tell
+    that the public address reaches this drive and not something else. It is an HMAC of
+    the session secret, so it reveals nothing about the secret."""
+    return hmac.new(settings.session_secret.encode(), b"ugreen-drive-instance", hashlib.sha256).hexdigest()[:16]
 
 
 @app.get("/api/config")
@@ -504,6 +539,7 @@ def me(request: Request) -> dict[str, Any]:
         "share": active,
         "shares": shares,
         "ugos_admin_path": settings.ugos_admin_path if admin else "",
+        "setup_needed": admin and settings.setup_done != "1",
         **cfg,
         # Native SMB for Finder/Explorer (NAS password, LAN only); docs/FINDER-NETWORK-DRIVE.md
         "network_drive": {
@@ -513,6 +549,74 @@ def me(request: Request) -> dict[str, Any]:
             "note": "Use your NAS username and password. Works on the same network as the NAS.",
         },
     }
+
+
+@app.get("/api/admin/setup")
+def api_admin_setup(request: Request) -> dict[str, Any]:
+    """What the first-run setup page needs: name, addresses and the tunnel's state."""
+    _require_admin(request)
+    view = runtime_settings.admin_view(settings)
+    # One supervisor pass first, so a token saved a moment ago is already the one
+    # reported (never the previous connector's "connected").
+    try:
+        tunnel.supervisor().tick()
+    except Exception:
+        logging.getLogger("ugreen_drive.tunnel").exception("Tunnel supervisor pass failed")
+    return {
+        "drive_name": settings.drive_name,
+        "public_base_url": view["values"]["public_base_url"],
+        "lan_origin": settings.lan_origin,
+        "web_port": settings.web_port,
+        "setup_done": settings.setup_done == "1",
+        "tunnel": tunnel.status(),
+        "methods": view["methods"],
+    }
+
+
+@app.post("/api/admin/setup/check")
+async def api_admin_setup_check(request: Request) -> dict[str, Any]:
+    """Fetch the public address from the NAS itself and confirm it answers as this drive."""
+    _require_admin(request)
+    base = settings.public_base_url.rstrip("/") if settings.public_base_url != settings.lan_origin else ""
+    status = tunnel.status()
+    if not base:
+        return {"reachable": False, "tunnel": status, "detail": "Add the public address first."}
+    if not base.startswith("https://"):
+        return {"reachable": False, "tunnel": status,
+                "detail": "The public address should start with https:// (Cloudflare adds it)."}
+    try:
+        code, raw = await asyncio.wait_for(_fetch_small(f"{base}/api/health"), timeout=15)
+    except (httpx.HTTPError, asyncio.TimeoutError) as e:
+        return {"reachable": False, "tunnel": status, "detail": f"{base} didn't answer ({type(e).__name__})."}
+    try:
+        body = json.loads(raw)
+    except ValueError:
+        body = None
+    if not isinstance(body, dict):
+        body = {}
+    if code == 200 and body.get("drive") == _drive_instance_id():
+        return {"reachable": True, "tunnel": status, "detail": f"{base} reaches this drive."}
+    if code in (502, 503, 530) or (code >= 500 and not body):
+        detail = (f"{base} answers, but Cloudflare can't reach the drive ({code}). "
+                  f"Check that the tunnel's service is http://localhost:{settings.web_port}.")
+    elif code in (301, 302, 303, 307, 308, 401, 403):
+        detail = (f"{base} answered {code}. If Cloudflare Access protects it, "
+                  "allow /api/health or check from a browser instead.")
+    else:
+        detail = f"{base} answered {code}, but not as this drive."
+    return {"reachable": False, "tunnel": status, "detail": detail}
+
+
+async def _fetch_small(url: str, limit: int = 4096) -> tuple[int, bytes]:
+    """GET `url` without redirects and keep at most `limit` bytes of the body."""
+    async with httpx.AsyncClient(timeout=10, follow_redirects=False) as client:
+        async with client.stream("GET", url, headers={"Cache-Control": "no-cache"}) as r:
+            raw = b""
+            async for chunk in r.aiter_bytes():
+                raw += chunk
+                if len(raw) >= limit:
+                    break
+            return r.status_code, raw[:limit]
 
 
 @app.get("/api/admin/settings")
@@ -1152,6 +1256,28 @@ def api_empty_recycle(request: Request) -> dict[str, Any]:
             return empty_recycle(user["uid"], user["gid"])
     except FSError as e:
         raise _fs_http(e) from e
+
+
+@app.get("/api/recycle/settings")
+def api_recycle_settings(request: Request) -> dict[str, Any]:
+    """How long every shared folder's Recycle keeps things (0 = forever)."""
+    _require_user(request)
+    return {"days": recycle_purge.get_days(), "choices": list(recycle_purge.CHOICES)}
+
+
+@app.post("/api/recycle/settings")
+def api_set_recycle_settings(request: Request, days: int = Form(...)) -> dict[str, Any]:
+    """Set the Recycle auto-delete period. NAS admins only."""
+    user = _require_user(request)
+    if not is_nas_admin(str(user.get("username") or "")):
+        raise HTTPException(status_code=403, detail="Only NAS admins can change Recycle auto-delete")
+    try:
+        saved = recycle_purge.set_days(days, by=str(user.get("username") or ""))
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
+    except OSError as e:
+        raise HTTPException(status_code=500, detail="Could not save the setting") from e
+    return {"days": saved, "choices": list(recycle_purge.CHOICES)}
 
 
 @app.post("/api/upload")

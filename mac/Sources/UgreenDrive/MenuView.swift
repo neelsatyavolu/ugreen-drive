@@ -13,6 +13,7 @@ struct MenuView: View {
                     HeroCard(drive: drive)
                     if let message = drive.message { Banner(text: message) }
                     if !drive.transfers.isEmpty { TransfersSection(transfers: drive.transfers) }
+                    if drive.backupAvailable { BackupMenuRow(drive: drive, backup: drive.backup) }
                     StatusSection(drive: drive)
                     if case .signedIn = drive.account, !drive.status.shares.isEmpty {
                         SharesSection(drive: drive)

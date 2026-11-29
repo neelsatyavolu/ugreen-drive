@@ -1,28 +1,28 @@
 import AppKit
 import SwiftUI
 
-/// "Machine & Ink" (same tokens as the Drive web app, DESIGN.md): warm
-/// ink-black canvas with warm off-white text (a light "Paper" variant), one
+/// "Drive Ledger" (same tokens as the Drive web app, DESIGN.md): warm
+/// off-black canvas with warm off-white text (a light paper variant), one
 /// blue accent for small marks, Geist for UI copy, Geist Mono for headings,
-/// labels and data, flat surfaces and square corners.
+/// labels and data, flat surfaces and 4px corners.
 enum Brand {
-    static let radius: CGFloat = 0
+    static let radius: CGFloat = 4
 
     /// Primary buttons: text-colored fill with canvas-colored text.
     static let fill = Color.dynamic(dark: .hex(0xF2F0EA), light: .hex(0x16161A))
     static let fillHover = Color.dynamic(dark: .hex(0xF2F0EA, alpha: 0.86), light: .hex(0x16161A, alpha: 0.86))
     static let onBrand = Color.dynamic(dark: .hex(0x0E0E0D), light: .hex(0xF7F5EF))
-    static let accent = Color.dynamic(dark: .hex(0x4C8DFF), light: .hex(0x2F6FE0))
-    static let accentTint = Color.dynamic(dark: .hex(0x4C8DFF, alpha: 0.12), light: .hex(0x2F6FE0, alpha: 0.10))
-    static let danger = Color.dynamic(dark: .hex(0xE5483A), light: .hex(0xC8352A))
-    static let dangerTint = Color.dynamic(dark: .hex(0xE5483A, alpha: 0.12), light: .hex(0xC8352A, alpha: 0.08))
+    static let accent = Color.dynamic(dark: .hex(0x4C8DFF), light: .hex(0x2A63CC))
+    static let accentTint = Color.dynamic(dark: .hex(0x4C8DFF, alpha: 0.12), light: .hex(0x2A63CC, alpha: 0.10))
+    static let danger = Color.dynamic(dark: .hex(0xEE5A4B), light: .hex(0xBC2E23))
+    static let dangerTint = Color.dynamic(dark: .hex(0xEE5A4B, alpha: 0.12), light: .hex(0xBC2E23, alpha: 0.08))
 
     static let background = Color.dynamic(dark: .hex(0x0E0E0D), light: .hex(0xF7F5EF))
-    static let card = Color.dynamic(dark: .hex(0x161615), light: .hex(0xFCFBF7))
-    static let secondary = Color.dynamic(dark: .hex(0x1F1F1D), light: .hex(0xEEECE5))
+    static let card = Color.dynamic(dark: .hex(0x141413), light: .hex(0xFBFAF6))
+    static let secondary = Color.dynamic(dark: .hex(0x1A1A18), light: .hex(0xEFECE4))
     static let border = Color.dynamic(dark: .hex(0xF2F0EA, alpha: 0.10), light: .hex(0x16161A, alpha: 0.12))
     static let foreground = Color.dynamic(dark: .hex(0xF2F0EA), light: .hex(0x16161A))
-    static let muted = Color.dynamic(dark: .hex(0xF2F0EA, alpha: 0.68), light: .hex(0x16161A, alpha: 0.66))
+    static let muted = Color.dynamic(dark: .hex(0xF2F0EA, alpha: 0.55), light: .hex(0x16161A, alpha: 0.64))
 
     /// Registers the bundled Geist and Geist Mono (SIL OFL) for this process.
     static func registerFonts() {

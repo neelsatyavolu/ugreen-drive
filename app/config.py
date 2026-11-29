@@ -23,6 +23,11 @@ class Settings(BaseSettings):
     # Port nginx listens on inside the container (host network, so also on the NAS).
     web_port: int = 8790
 
+    # Cloudflare Tunnel token (optional). When set, the drive runs cloudflared itself (app/tunnel.py).
+    tunnel_token: str = ""
+    # "1" once an admin finished or skipped the first-run setup page.
+    setup_done: str = ""
+
     # Google sign-in (optional). Each Google email must be linked to a NAS user in Settings.
     google_client_id: str = ""
     google_client_secret: str = ""
@@ -36,6 +41,10 @@ class Settings(BaseSettings):
     # Mac app / `ugd` sign-ins (hashed tokens).
     cli_tokens_db_path: str = "/config/cli_tokens.sqlite3"
     config_dir: str = "/config"
+
+    # Daily 04:00 purge of old `#recycle` entries (app/recycle_purge.py); admins set the days.
+    recycle_purge_enabled: bool = True
+    recycle_settings_path: str = "/config/recycle_settings.json"
 
     session_cookie: str = "ugreen_drive_session"
     session_max_age: int = 60 * 60 * 24 * 5  # 5 days
