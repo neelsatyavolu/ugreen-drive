@@ -1,0 +1,9 @@
+{
+  // The ugreen-drive landing page: static files only.
+  "name": "ugreen-drive-landing",
+  "compatibility_date": "2026-11-01",
+  "workers_dev": false,
+  "preview_urls": false,
+  "routes": [{ "pattern": "ugreendrive.n3el.dev", "custom_domain": true }],
+  "assets": { "directory": "." }
+}
