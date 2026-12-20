@@ -302,17 +302,16 @@ struct UpdateButton: View {
             Button { Task { await updater.updateNow() } } label: {
                 HStack(spacing: 5) {
                     if case .installing = updater.state {
-                        ProgressView().controlSize(.mini)
+                        ProgressView().controlSize(.mini).tint(Brand.onBrand)
                     } else {
                         Image(systemName: "arrow.down.circle.fill").font(.system(size: 11, weight: .semibold))
                     }
-                    Text(label).font(.sans(12, .medium))
+                    Text(label).font(.lexend(11.5, .semibold))
                 }
-                // Ghost: the view's one filled button is its main action.
-                .foregroundStyle(Brand.foreground)
-                .padding(.horizontal, 8)
-                .frame(height: 24)
-                .overlay(Brand.control.strokeBorder(Brand.borderStrong))
+                .foregroundStyle(Brand.onBrand)
+                .padding(.horizontal, 9)
+                .padding(.vertical, 4)
+                .background(Brand.fill, in: RoundedRectangle(cornerRadius: Brand.radius))
             }
             .buttonStyle(.plain)
             .fixedSize()
@@ -349,8 +348,8 @@ struct UpdateSetting: View {
                 .foregroundStyle(Brand.muted)
                 .frame(width: 18)
             VStack(alignment: .leading, spacing: 2) {
-                Text("Update automatically").font(.sans(12.5, .medium))
-                Text(updater.summary).font(.sans(11)).foregroundStyle(stateColor)
+                Text("Update automatically").font(.lexend(12.5, .medium))
+                Text(updater.summary).font(.lexend(11)).foregroundStyle(stateColor)
                     .fixedSize(horizontal: false, vertical: true)
                 Button("Check now") { Task { await updater.check(manual: true) } }
                     .buttonStyle(LinkButtonStyle(tint: Brand.accent))
@@ -360,7 +359,7 @@ struct UpdateSetting: View {
                 .toggleStyle(.switch)
                 .controlSize(.mini)
                 .labelsHidden()
-                .tint(Brand.accent)
+                .tint(Brand.fill)
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 10)

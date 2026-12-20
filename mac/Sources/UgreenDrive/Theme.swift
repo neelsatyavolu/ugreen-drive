@@ -1,58 +1,32 @@
 import AppKit
 import SwiftUI
 
-/// Ledger (DESIGN.md, the same tokens as the Drive web app): warm off-black
-/// canvas or warm paper, four text steps, blue as the only color (links,
-/// focus, selection), ok/danger/warn for state only.
-/// Newsreader for what people read (headlines), Geist for controls and UI
-/// copy, Geist Mono for every number, path and label (sentence case, never
-/// tracked caps). Flat: hairlines and luminance steps, 4px controls, 6px
-/// panels, rules over boxes.
+/// The InFocus Drive design with blue in place of green (same tokens as the
+/// Drive web app): blue fills with soft white text, light blue for small marks
+/// and icons, Lexend for everything people read (headings included), Geist Mono
+/// for data, one 6px radius, flat square panels with hairline borders.
 enum Brand {
-    /// Buttons, inputs, rows and chips.
-    static let radius: CGFloat = 4
-    /// Panels and wells.
-    static let panelRadius: CGFloat = 6
+    static let radius: CGFloat = 6
 
-    static var control: RoundedRectangle { RoundedRectangle(cornerRadius: radius, style: .continuous) }
-    static var panel: RoundedRectangle { RoundedRectangle(cornerRadius: panelRadius, style: .continuous) }
-
-    // Surfaces
-    static let background = Color.dynamic(dark: .hex(0x0E0E0D), light: .hex(0xF7F5EF))
-    static let card = Color.dynamic(dark: .hex(0x141413), light: .hex(0xFBFAF6))
-    static let secondary = Color.dynamic(dark: .hex(0x1A1A18), light: .hex(0xEFECE4)) // hover
-    static let deep = Color.dynamic(dark: .hex(0x090908), light: .hex(0x141413))
-
-    // Text: ink → body → muted → stone (disabled only)
-    static let foreground = Color.dynamic(dark: .hex(0xF2F0EA), light: .hex(0x16161A))
-    static let body = Color.dynamic(dark: .hex(0xF2F0EA, alpha: 0.86), light: .hex(0x16161A, alpha: 0.86))
-    static let muted = Color.dynamic(dark: .hex(0xF2F0EA, alpha: 0.55), light: .hex(0x16161A, alpha: 0.64))
-    static let stone = Color.dynamic(dark: .hex(0xF2F0EA, alpha: 0.28), light: .hex(0x16161A, alpha: 0.28))
-
-    // Lines
-    static let border = Color.dynamic(dark: .hex(0xF2F0EA, alpha: 0.08), light: .hex(0x16161A, alpha: 0.10))
-    static let borderStrong = Color.dynamic(dark: .hex(0xF2F0EA, alpha: 0.18), light: .hex(0x16161A, alpha: 0.22))
-    /// Input and switch borders (3:1 against the surface).
-    static let field = Color.dynamic(dark: .hex(0xF2F0EA, alpha: 0.42), light: .hex(0x16161A, alpha: 0.50))
-
-    // The primary button: ink fill, canvas text.
-    static let fill = Color.dynamic(dark: .hex(0xF2F0EA), light: .hex(0x16161A))
-    static let fillHover = Color.dynamic(dark: .hex(0xE4E1D9), light: .hex(0x2A2A2F))
-    static let onBrand = Color.dynamic(dark: .hex(0x0E0E0D), light: .hex(0xF7F5EF))
-
-    // Blue, the only color
+    static let fill = Color(hex: 0x2A63CC)
+    static let fillHover = Color(hex: 0x2457B8)
+    static let onBrand = Color(nsColor: .hsl(220, 14, 95))
     static let accent = Color.dynamic(dark: .hex(0x4C8DFF), light: .hex(0x2A63CC))
-    static let accentTint = Color.dynamic(dark: .hex(0x4C8DFF, alpha: 0.10), light: .hex(0x2A63CC, alpha: 0.09))
+    static let accentTint = Color.dynamic(dark: .hex(0x4C8DFF, alpha: 0.12), light: .hex(0x2A63CC, alpha: 0.10))
+    static let danger = Color.dynamic(dark: .hex(0xFF7A8A), light: .hex(0xC21F3A))
+    static let dangerTint = Color.dynamic(dark: .hex(0xFF7A8A, alpha: 0.12), light: .hex(0xC21F3A, alpha: 0.08))
 
-    // State only (dots, results, errors), never surfaces
-    static let ok = Color.dynamic(dark: .hex(0x4FBF85), light: .hex(0x1A7048))
-    static let warn = Color.dynamic(dark: .hex(0xD9A23A), light: .hex(0x8A5E12))
-    static let danger = Color.dynamic(dark: .hex(0xEE5A4B), light: .hex(0xBC2E23))
-    static let dangerTint = Color.dynamic(dark: .hex(0xEE5A4B, alpha: 0.10), light: .hex(0xBC2E23, alpha: 0.08))
+    // InFocus's neutrals with their slight green cast turned to blue.
+    static let background = Color.dynamic(dark: .hsl(220, 6, 6), light: .hsl(220, 12, 96))
+    static let card = Color.dynamic(dark: .hsl(220, 6, 9), light: .hsl(0, 0, 100))
+    static let secondary = Color.dynamic(dark: .hsl(220, 5, 12), light: .hsl(220, 10, 92))
+    static let border = Color.dynamic(dark: .hsl(220, 5, 18), light: .hsl(220, 9, 85))
+    static let foreground = Color.dynamic(dark: .hsl(220, 14, 93), light: .hsl(220, 6, 6))
+    static let muted = Color.dynamic(dark: .hsl(220, 6, 66), light: .hsl(220, 5, 34))
 
-    /// Registers the bundled Newsreader, Geist and Geist Mono (SIL OFL) for this process.
+    /// Registers the bundled Lexend and Geist Mono (SIL OFL) for this process.
     static func registerFonts() {
-        for name in ["Newsreader", "Geist", "GeistMono"] {
+        for name in ["Lexend", "GeistMono"] {
             if let url = Bundle.main.url(forResource: name, withExtension: "ttf", subdirectory: "Fonts") {
                 CTFontManagerRegisterFontsForURL(url as CFURL, .process, nil)
             }
@@ -61,20 +35,14 @@ enum Brand {
 }
 
 extension Font {
-    /// Newsreader for what people read: window and card headlines.
-    /// The variable font's optical size follows the point size.
-    static func serif(_ size: CGFloat, _ weight: Font.Weight = .regular) -> Font {
-        .custom("Newsreader", size: size).weight(weight)
+    /// Lexend for everything people read: headings, buttons, forms and UI copy.
+    static func lexend(_ size: CGFloat, _ weight: Font.Weight = .regular) -> Font {
+        .custom("Lexend", size: size).weight(weight)
     }
 
-    /// Geist for buttons, forms and UI copy.
-    static func sans(_ size: CGFloat, _ weight: Font.Weight = .regular) -> Font {
-        .custom("Geist", size: size).weight(weight)
-    }
-
-    /// Geist Mono for numbers, paths, sizes, speeds and labels.
+    /// Geist Mono for data only: sizes, speeds, paths, versions.
     static func mono(_ size: CGFloat, _ weight: Font.Weight = .regular) -> Font {
-        .custom("Geist Mono", size: size).weight(weight).monospacedDigit()
+        .custom("Geist Mono", size: size).weight(weight)
     }
 }
 
@@ -97,43 +65,55 @@ extension NSColor {
                 blue: CGFloat(value & 0xFF) / 255,
                 alpha: alpha)
     }
+
+    /// CSS-style hsl(h s% l%), as the web tokens are written.
+    static func hsl(_ h: Double, _ s: Double, _ l: Double) -> NSColor {
+        let s = s / 100, l = l / 100
+        let c = (1 - abs(2 * l - 1)) * s
+        let x = c * (1 - abs((h / 60).truncatingRemainder(dividingBy: 2) - 1))
+        let m = l - c / 2
+        let (r, g, b): (Double, Double, Double)
+        switch h {
+        case ..<60: (r, g, b) = (c, x, 0)
+        case ..<120: (r, g, b) = (x, c, 0)
+        case ..<180: (r, g, b) = (0, c, x)
+        case ..<240: (r, g, b) = (0, x, c)
+        case ..<300: (r, g, b) = (x, 0, c)
+        default: (r, g, b) = (c, 0, x)
+        }
+        return NSColor(srgbRed: r + m, green: g + m, blue: b + m, alpha: 1)
+    }
 }
 
-/// The one primary action: ink fill, canvas text, 4px corners.
-/// Disabled: stone text on the hover surface with a hairline (no opacity
-/// fade; stone on the ink fill would be invisible).
+/// Solid blue button with soft white text.
 struct PrimaryButtonStyle: ButtonStyle {
     @Environment(\.isEnabled) private var isEnabled
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.sans(13, .medium))
-            .foregroundStyle(isEnabled ? Brand.onBrand : Brand.stone)
+            .font(.lexend(13, .semibold))
+            .foregroundStyle(Brand.onBrand)
             .frame(maxWidth: .infinity, minHeight: 32)
-            .background(fill(pressed: configuration.isPressed), in: Brand.control)
-            .overlay(Brand.control.strokeBorder(isEnabled ? Color.clear : Brand.border))
-            .contentShape(Brand.control)
-    }
-
-    private func fill(pressed: Bool) -> Color {
-        guard isEnabled else { return Brand.secondary }
-        return pressed ? Brand.fillHover : Brand.fill
+            .background(configuration.isPressed ? Brand.fillHover : Brand.fill,
+                        in: RoundedRectangle(cornerRadius: Brand.radius))
+            .opacity(isEnabled ? 1 : 0.45)
+            .contentShape(Rectangle())
     }
 }
 
-/// Ghost button: transparent, strong hairline, ink text; fills on press.
+/// Quiet outlined button.
 struct SecondaryButtonStyle: ButtonStyle {
     var tint: Color = Brand.foreground
-    @Environment(\.isEnabled) private var isEnabled
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.sans(13, .medium))
-            .foregroundStyle(isEnabled ? tint : Brand.stone)
+            .font(.lexend(13, .medium))
+            .foregroundStyle(tint)
             .frame(maxWidth: .infinity, minHeight: 32)
-            .background(configuration.isPressed ? Brand.secondary : Color.clear, in: Brand.control)
-            .overlay(Brand.control.strokeBorder(isEnabled ? Brand.borderStrong : Brand.border))
-            .contentShape(Brand.control)
+            .background(configuration.isPressed ? Brand.secondary : Color.clear,
+                        in: RoundedRectangle(cornerRadius: Brand.radius))
+            .overlay(RoundedRectangle(cornerRadius: Brand.radius).strokeBorder(Brand.border))
+            .contentShape(Rectangle())
     }
 }
 
@@ -143,61 +123,33 @@ struct LinkButtonStyle: ButtonStyle {
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.sans(12, .medium))
+            .font(.lexend(12, .medium))
             .foregroundStyle(configuration.isPressed ? Brand.foreground : tint)
             .contentShape(Rectangle())
     }
 }
 
-/// A section's label: Geist Mono in sentence case, ink (never tracked caps).
+/// ALL CAPS section label with wide tracking.
 struct SectionLabel: View {
     let text: String
 
     var body: some View {
-        Text(text)
-            .font(.mono(12))
-            .foregroundStyle(Brand.foreground)
+        Text(text.uppercased())
+            .font(.lexend(10, .medium))
+            .tracking(1.2)
+            .foregroundStyle(Brand.muted)
     }
 }
 
-/// A section rule: a strong hairline with a mono label on the left and
-/// optional trailing content (real data or one small action) on the right.
-struct SectionRule<Trailing: View>: View {
-    let label: String
-    @ViewBuilder var trailing: () -> Trailing
-
-    init(_ label: String, @ViewBuilder trailing: @escaping () -> Trailing = { EmptyView() }) {
-        self.label = label
-        self.trailing = trailing
-    }
-
-    var body: some View {
-        VStack(spacing: 8) {
-            Rectangle().fill(Brand.borderStrong).frame(height: 1)
-            HStack(alignment: .firstTextBaseline) {
-                SectionLabel(text: label)
-                Spacer(minLength: 8)
-                trailing()
-            }
-        }
-    }
-}
-
-/// A hairline between rows of a list.
-struct Hairline: View {
-    var body: some View {
-        Rectangle().fill(Brand.border).frame(height: 1)
-    }
-}
-
-/// The wordmark: the Drive's name alone, in Newsreader 500.
+/// The wordmark: the Drive's name in Lexend semibold, where InFocus shows its logo.
 struct Wordmark: View {
     let name: String
-    var size: CGFloat = 17
+    var size: CGFloat = 15
 
     var body: some View {
         Text(name)
-            .font(.serif(size, .medium))
+            .font(.lexend(size, .semibold))
+            .tracking(-size * 0.015)
             .lineLimit(1)
             .accessibilityLabel(name)
     }

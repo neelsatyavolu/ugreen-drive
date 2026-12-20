@@ -25,6 +25,14 @@ final class SpeedTest: ObservableObject {
     @Published private(set) var phase: Phase = .idle
     @Published private(set) var result: Result?
 
+    #if DEBUG
+    /// PreviewRenderer: show the section in this state.
+    func preview(_ phase: Phase, result: Result?) {
+        self.phase = phase
+        self.result = result
+    }
+    #endif
+
     var running: Bool {
         if case .running = phase { return true }
         return false
@@ -138,39 +146,43 @@ struct SpeedTestSection: View {
     @ObservedObject var test: SpeedTest
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            SectionRule("Speed test") {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                SectionLabel(text: "Speed test")
+                Spacer()
                 Button(test.result == nil ? "Run test" : "Run again") {
                     if let volume = drive.connectedVolume { test.run(volume: volume) }
                 }
                 .buttonStyle(LinkButtonStyle(tint: Brand.accent))
                 .disabled(test.running || drive.connectedVolume == nil)
             }
-            VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: 10) {
                 switch test.phase {
                 case .running(let step, let progress):
-                    Text(step).font(.sans(12))
+                    Text(step).font(.lexend(12))
                     ProgressView(value: progress).tint(Brand.fill)
                 case .failed(let reason):
-                    Text(reason).font(.sans(12)).foregroundStyle(Brand.danger)
+                    Text(reason).font(.lexend(12)).foregroundStyle(Brand.danger)
                         .fixedSize(horizontal: false, vertical: true)
                 case .idle:
                     EmptyView()
                 }
                 if let r = test.result {
-                    HStack(spacing: 16) {
+                    HStack(spacing: 8) {
                         SpeedTile(title: "Download", value: String(format: "%.0f", r.download), unit: "MB/s")
                         SpeedTile(title: "Upload", value: String(format: "%.0f", r.upload), unit: "MB/s")
                         SpeedTile(title: "Small files", value: String(format: r.smallFiles < 10 ? "%.1f" : "%.0f", r.smallFiles), unit: "files/s")
                     }
                 }
                 Text(footnote)
-                    .font(.sans(11))
+                    .font(.lexend(10.5))
                     .foregroundStyle(Brand.muted)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            .padding(.vertical, 8)
+            .padding(12)
             .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Brand.card)
+            .overlay(Rectangle().strokeBorder(Brand.border))
         }
     }
 
@@ -188,16 +200,16 @@ private struct SpeedTile: View {
     let unit: String
 
     var body: some View {
-        // A figure: mono label above, mono value, unit in muted.
-        VStack(alignment: .leading, spacing: 4) {
-            Text(title).font(.mono(12)).foregroundStyle(Brand.muted)
-            HStack(alignment: .firstTextBaseline, spacing: 4) {
-                Text(value).font(.mono(24)).tracking(-0.5).lineLimit(1).fixedSize()
-                Text(unit).font(.mono(12)).foregroundStyle(Brand.muted).lineLimit(1).minimumScaleFactor(0.7)
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title.uppercased()).font(.lexend(9.5, .medium)).tracking(0.9).foregroundStyle(Brand.muted)
+            HStack(alignment: .firstTextBaseline, spacing: 3) {
+                Text(value).font(.mono(18, .medium)).lineLimit(1).fixedSize()
+                Text(unit).font(.mono(10.5)).foregroundStyle(Brand.muted).lineLimit(1).minimumScaleFactor(0.7)
             }
         }
-        .padding(.top, 8)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 8)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .overlay(alignment: .top) { Hairline() }
+        .background(Brand.secondary, in: RoundedRectangle(cornerRadius: Brand.radius))
     }
 }

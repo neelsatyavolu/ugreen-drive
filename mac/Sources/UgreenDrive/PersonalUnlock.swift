@@ -116,7 +116,7 @@ struct UnlockView: View {
                 UnlockForm(unlock: unlock) { closeWindow() }
             } else {
                 Text("Choose a locked folder in the Drive menu.")
-                    .font(.sans(12.5))
+                    .font(.lexend(12.5))
                     .foregroundStyle(Brand.muted)
                     .padding(28)
             }
@@ -137,16 +137,16 @@ struct UnlockForm: View {
         VStack(alignment: .leading, spacing: 16) {
             HStack(spacing: 12) {
                 ZStack {
-                    Brand.control.fill(Brand.secondary)
+                    RoundedRectangle(cornerRadius: Brand.radius).fill(Brand.accentTint)
                     Image(systemName: unlock.done ? "lock.open.fill" : "lock.fill")
                         .font(.system(size: 17, weight: .medium))
-                        .foregroundStyle(unlock.done ? Brand.ok : Brand.foreground)
+                        .foregroundStyle(Brand.accent)
                 }
                 .frame(width: 40, height: 40)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(unlock.done ? "\(unlock.owner) is unlocked" : "Unlock \(unlock.owner)")
-                        .font(.serif(22))
-                    Text(subtitle).font(.sans(12)).foregroundStyle(Brand.muted)
+                        .font(.lexend(17, .semibold)).tracking(-0.3)
+                    Text(subtitle).font(.lexend(12)).foregroundStyle(Brand.muted)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
@@ -206,15 +206,15 @@ struct UnlockForm: View {
                 SectionLabel(text: "Encryption password")
                 if let file = unlock.keyFile {
                     HStack {
-                        Image(systemName: "key.fill").foregroundStyle(Brand.muted)
+                        Image(systemName: "key.fill").foregroundStyle(Brand.accent)
                         Text(file.lastPathComponent).font(.mono(12)).lineLimit(1).truncationMode(.middle)
                         Spacer()
                         Button("Remove") { unlock.keyFile = nil }.buttonStyle(LinkButtonStyle())
                     }
                     .padding(.horizontal, 10)
-                    .frame(height: 36)
-                    .background(Brand.card, in: Brand.control)
-                    .overlay(Brand.control.strokeBorder(Brand.field))
+                    .frame(height: 34)
+                    .background(Brand.card, in: RoundedRectangle(cornerRadius: Brand.radius))
+                    .overlay(RoundedRectangle(cornerRadius: Brand.radius).strokeBorder(Brand.border))
                 } else {
                     secretField("Encryption password")
                 }
@@ -240,7 +240,7 @@ struct UnlockForm: View {
     private func secretField(_ placeholder: String) -> some View {
         SecureField(placeholder, text: $secret)
             .textFieldStyle(.plain)
-            .font(.sans(13))
+            .font(.lexend(13))
             .modifier(FieldChrome())
             .focused($focused)
             .onSubmit(submit)
@@ -257,8 +257,8 @@ private struct FieldChrome: ViewModifier {
     func body(content: Content) -> some View {
         content
             .padding(.horizontal, 10)
-            .frame(height: 36)
-            .background(Brand.card, in: Brand.control)
-            .overlay(Brand.control.strokeBorder(Brand.field))
+            .frame(height: 34)
+            .background(Brand.card, in: RoundedRectangle(cornerRadius: Brand.radius))
+            .overlay(RoundedRectangle(cornerRadius: Brand.radius).strokeBorder(Brand.border))
     }
 }
