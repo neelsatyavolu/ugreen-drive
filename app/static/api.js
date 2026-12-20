@@ -3,7 +3,7 @@
  * Every call throws ApiError on failure so callers can branch on status.
  */
 
-import { newTransfer, usesSecondConnection } from "./bulk.js?v=20261220-ifblue";
+import { newTransfer, usesSecondConnection } from "./bulk.js?v=20261220-upfix";
 
 export class ApiError extends Error {
   constructor(message, status) {
@@ -688,17 +688,22 @@ function parseXhrError(xhr, fallback) {
  * Send one upload piece on the transfer's second (cookie-less) connection;
  * see bulk.js. fetch has no upload-progress event, so the caller counts the
  * piece when it finishes, and retries a failed one on the XHR path, which can
- * tell a slow piece from a stalled one. Times out after 60 s plus 128 KiB/s,
- * counted until the Drive's answer has been read.
+ * tell a slow piece from a stalled one. Times out after 30 s plus 1 MiB/s,
+ * counted until the Drive's answer has been read: this path can't see progress,
+ * so it gives up early and lets the XHR retry, which can (a hung piece used to
+ * hold an upload at 99% for minutes).
  * @returns {{ promise: Promise<object>, abort: () => void }}
  */
+const SECOND_CONNECTION_GRACE_MS = 30 * 1000;
+const SECOND_CONNECTION_MIN_RATE = 1024 * 1024; // bytes per second
+
 function sendPieceOnSecondConnection(transfer, method, url, blob, headers) {
   const controller = new AbortController();
   let timedOut = false;
   const timer = setTimeout(() => {
     timedOut = true;
     controller.abort();
-  }, 60 * 1000 + (blob.size / (128 * 1024)) * 1000);
+  }, SECOND_CONNECTION_GRACE_MS + (blob.size / SECOND_CONNECTION_MIN_RATE) * 1000);
   const failed = () => {
     if (timedOut) return new ApiError("Upload chunk timed out.", 0);
     if (controller.signal.aborted) return new ApiError("Upload cancelled.", 0);

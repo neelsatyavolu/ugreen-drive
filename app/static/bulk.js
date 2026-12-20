@@ -105,7 +105,12 @@ export function newTransfer() {
   return { fetch: send };
 }
 
-/** Streams of a transfer that use the second connection: every other one. */
-export function usesSecondConnection(streamIndex) {
-  return streamIndex % 2 === 1;
+/**
+ * Streams of a transfer that use the second connection: every other one, and only
+ * over https. The split exists for Cloudflare's single HTTP/2 connection; on the
+ * home network (plain http, HTTP/1.1) the browser already opens several
+ * connections, and the second one only adds a piece that can hang unseen.
+ */
+export function usesSecondConnection(streamIndex, secure = globalThis.location?.protocol === "https:") {
+  return secure && streamIndex % 2 === 1;
 }
