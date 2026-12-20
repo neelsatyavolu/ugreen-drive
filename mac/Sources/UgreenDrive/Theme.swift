@@ -3,7 +3,7 @@ import SwiftUI
 
 /// Ledger (DESIGN.md, the same tokens as the Drive web app): warm off-black
 /// canvas or warm paper, four text steps, blue as the only color (links,
-/// focus, selection, the accent mark), ok/danger/warn for state only.
+/// focus, selection), ok/danger/warn for state only.
 /// Newsreader for what people read (headlines), Geist for controls and UI
 /// copy, Geist Mono for every number, path and label (sentence case, never
 /// tracked caps). Flat: hairlines and luminance steps, 4px controls, 6px
@@ -190,21 +190,15 @@ struct Hairline: View {
     }
 }
 
-/// The wordmark: a small accent mark, then the Drive's name in Newsreader 500.
+/// The wordmark: the Drive's name alone, in Newsreader 500.
 struct Wordmark: View {
     let name: String
     var size: CGFloat = 17
 
     var body: some View {
-        HStack(spacing: size * 0.45) {
-            RoundedRectangle(cornerRadius: 2, style: .continuous)
-                .fill(Brand.accent)
-                .frame(width: size * 0.6, height: size * 0.6)
-            Text(name)
-                .font(.serif(size, .medium))
-                .lineLimit(1)
-        }
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel(name)
+        Text(name)
+            .font(.serif(size, .medium))
+            .lineLimit(1)
+            .accessibilityLabel(name)
     }
 }
