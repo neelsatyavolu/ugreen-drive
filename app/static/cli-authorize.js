@@ -69,7 +69,7 @@ async function refresh() {
     show("cli-signin");
     return;
   }
-  $("cli-device").textContent = `The Mac app on ${request.device.trim() || "an unnamed device"}`;
+  $("cli-device").textContent = request.device.trim() || "A device with no name";
   $("cli-user").textContent = me.nas_username;
   $("cli-code").textContent = code.code;
   $("cli-port").value = request.port;
@@ -81,7 +81,7 @@ async function refresh() {
 
 applyTheme();
 if (!looksValid()) {
-  fail("This link is incomplete or broken. Click Sign in in the Mac app again to get a fresh one.");
+  fail("This link is incomplete or broken. Click Sign in in the Mac app, or run ugd login, again to get a fresh one.");
 } else {
   $("cli-consent").addEventListener("submit", () => {
     // Prevent double submits; the browser still sends the clicked button's value.
