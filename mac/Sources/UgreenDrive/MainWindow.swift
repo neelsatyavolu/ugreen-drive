@@ -10,8 +10,8 @@ struct MainWindowView: View {
             header
             if drive.hasServer {
                 FitScroll {
-                HStack(alignment: .top, spacing: 32) {
-                    VStack(alignment: .leading, spacing: 24) {
+                HStack(alignment: .top, spacing: 20) {
+                    VStack(alignment: .leading, spacing: 16) {
                         HeroCard(drive: drive)
                         if let message = drive.message { Banner(text: message) }
                         if !drive.transfers.isEmpty { TransfersSection(transfers: drive.transfers) }
@@ -21,14 +21,14 @@ struct MainWindowView: View {
                         }
                     }
                     .frame(width: 360)
-                    VStack(alignment: .leading, spacing: 24) {
+                    VStack(alignment: .leading, spacing: 16) {
                         StatusSection(drive: drive)
                         SettingsSection(drive: drive)
                         SpeedTestSection(drive: drive, test: drive.speedTest)
                     }
                     .frame(width: 360)
                 }
-                .padding(24)
+                .padding(20)
                 }
             } else {
                 Onboarding(drive: drive)
@@ -43,10 +43,10 @@ struct MainWindowView: View {
 
     private var header: some View {
         HStack(spacing: 10) {
-            VStack(alignment: .leading, spacing: 4) {
-                Wordmark(name: drive.driveName, size: 19)
+            VStack(alignment: .leading, spacing: 1) {
+                Wordmark(name: drive.driveName, size: 17)
                 Text(drive.hasServer ? drive.serverHost : "Your Drive, in Finder")
-                    .font(.mono(12))
+                    .font(.sans(11.5))
                     .foregroundStyle(Brand.muted)
             }
             Spacer()
@@ -59,7 +59,7 @@ struct MainWindowView: View {
         }
         .padding(.horizontal, 20)
         .padding(.vertical, 14)
-        .background(Brand.background)
+        .background(Brand.card)
         .overlay(alignment: .bottom) { Rectangle().fill(Brand.border).frame(height: 1) }
     }
 }
@@ -71,26 +71,27 @@ struct SettingsSection: View {
     @AppStorage(QuitPolicy.keepDriveKey) private var keepDriveAfterQuit = true
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            SectionRule("Settings")
-            // Rules over boxes: hairline rows.
+        VStack(alignment: .leading, spacing: 8) {
+            SectionLabel(text: "Settings")
             VStack(spacing: 0) {
                 SettingToggle(symbol: "menubar.rectangle", title: "Show in menu bar",
                               detail: showInMenuBar ? "Status and shares one click away"
                                   : "Runs in the background. Open the app to see this window.",
                               isOn: $showInMenuBar)
-                Hairline()
+                Rectangle().fill(Brand.border).frame(height: 1)
                 SettingToggle(symbol: "power", title: "Start at login",
                               detail: "Mounts the drive in the background when you log in",
                               isOn: Binding(get: { drive.startsAtLogin }, set: { drive.setStartsAtLogin($0) }))
-                Hairline()
+                Rectangle().fill(Brand.border).frame(height: 1)
                 SettingToggle(symbol: "externaldrive.badge.checkmark", title: "Keep Drive connected after Quit",
                               detail: keepDriveAfterQuit ? "Quit closes the window; Drive stays in Finder"
                                   : "Quit disconnects Drive and closes the app",
                               isOn: $keepDriveAfterQuit)
-                Hairline()
+                Rectangle().fill(Brand.border).frame(height: 1)
                 UpdateSetting(updater: drive.updater)
             }
+            .background(Brand.card)
+            .overlay(Rectangle().strokeBorder(Brand.border))
             HStack(spacing: 14) {
                 Button("Open Drive in browser") { drive.openDriveWebsite() }
                 Button("Copy diagnostics") { drive.copyDiagnostics() }
@@ -136,7 +137,7 @@ private struct SettingToggle: View {
                 .toggleStyle(.switch)
                 .controlSize(.mini)
                 .labelsHidden()
-                .tint(Brand.accent)
+                .tint(Brand.fill)
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 10)

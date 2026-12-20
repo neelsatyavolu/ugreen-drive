@@ -5,21 +5,20 @@ struct StatusSection: View {
     @ObservedObject var drive: DriveController
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            SectionRule("Status") {
-                HStack(spacing: 8) {
-                    if let checked = drive.status.checkedAt {
-                        Text("Checked \(Formatting.time(checked))").font(.mono(12)).foregroundStyle(Brand.muted)
-                    }
-                    Button { Task { await drive.refreshAccount() } } label: {
-                        Image(systemName: "arrow.clockwise").font(.system(size: 11, weight: .medium))
-                    }
-                    .buttonStyle(LinkButtonStyle())
-                    .help("Check again")
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                SectionLabel(text: "Status")
+                Spacer()
+                if let checked = drive.status.checkedAt {
+                    Text("Checked \(Formatting.time(checked))").font(.mono(10)).foregroundStyle(Brand.muted)
                 }
+                Button { Task { await drive.refreshAccount() } } label: {
+                    Image(systemName: "arrow.clockwise").font(.system(size: 11, weight: .semibold))
+                }
+                .buttonStyle(LinkButtonStyle())
+                .help("Check again")
             }
-            // Rules over boxes: a two-column grid of hairline rows.
-            LazyVGrid(columns: [GridItem(.flexible(), spacing: 16), GridItem(.flexible(), spacing: 16)], spacing: 0) {
+            LazyVGrid(columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)], spacing: 8) {
                 ForEach(Array(rows.enumerated()), id: \.offset) { _, row in row }
                 StartAtLoginTile(drive: drive)
             }
@@ -87,11 +86,11 @@ struct StatusRow: View {
     var body: some View {
         StatusTile(symbol: symbol, title: title, tone: tone) {
             Text(value)
-                .font(valueIsData ? .mono(13, .medium) : .sans(13, .medium))
+                .font(valueIsData ? .mono(12.5, .medium) : .sans(13, .medium))
                 .foregroundStyle(tone == .problem ? Brand.danger : Brand.foreground)
                 .lineLimit(1)
             Text(detail)
-                .font(.sans(11))
+                .font(.sans(10.5))
                 .foregroundStyle(Brand.muted)
                 .lineLimit(2)
                 .truncationMode(.middle)
@@ -109,9 +108,9 @@ struct StatusTile<Content: View>: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
-            HStack(spacing: 6) {
-                Image(systemName: symbol).font(.system(size: 10, weight: .medium))
-                Text(title).font(.mono(12))
+            HStack(spacing: 5) {
+                Image(systemName: symbol).font(.system(size: 9.5, weight: .semibold))
+                Text(title.uppercased()).font(.sans(9.5, .medium)).tracking(0.9)
                 Spacer(minLength: 4)
                 Circle().fill(tone.color).frame(width: 6, height: 6)
             }
@@ -119,9 +118,11 @@ struct StatusTile<Content: View>: View {
             .padding(.bottom, 2)
             content
         }
-        .padding(.vertical, 12)
-        .frame(maxWidth: .infinity, minHeight: 72, alignment: .topLeading)
-        .overlay(alignment: .top) { Hairline() }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 9)
+        .frame(maxWidth: .infinity, minHeight: 64, alignment: .topLeading)
+        .background(Brand.card)
+        .overlay(Rectangle().strokeBorder(Brand.border))
     }
 }
 
@@ -139,9 +140,9 @@ private struct StartAtLoginTile: View {
                     .toggleStyle(.switch)
                     .controlSize(.mini)
                     .labelsHidden()
-                    .tint(Brand.accent)
+                    .tint(Brand.fill)
             }
-            Text("Reconnects on restart").font(.sans(11)).foregroundStyle(Brand.muted).lineLimit(1)
+            Text("Reconnects on restart").font(.sans(10.5)).foregroundStyle(Brand.muted).lineLimit(1)
         }
     }
 }
@@ -152,9 +153,11 @@ struct SharesSection: View {
     var visibleRows = 4
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            SectionRule("Shares") {
-                Text("\(drive.status.shares.count)").font(.mono(12)).foregroundStyle(Brand.muted)
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                SectionLabel(text: "Shares")
+                Spacer()
+                Text("\(drive.status.shares.count)").font(.mono(10)).foregroundStyle(Brand.muted)
             }
             ScrollView {
                 VStack(spacing: 0) {
@@ -174,7 +177,9 @@ struct SharesSection: View {
             }
             // An explicit height: a ScrollView with only a max height collapses
             // to nothing in the menu-bar window. Rows are 32pt plus a 1pt divider.
-            .frame(height: CGFloat(min(drive.status.shares.count, visibleRows)) * 37 - 1)
+            .frame(height: CGFloat(min(drive.status.shares.count, visibleRows)) * 33 - 1)
+            .background(Brand.card)
+            .overlay(Rectangle().strokeBorder(Brand.border))
         }
     }
 }
@@ -188,15 +193,15 @@ private struct ShareRow: View {
         Button(action: open) {
             HStack(spacing: 10) {
                 Image(systemName: icon)
-                    .font(.system(size: 12, weight: .regular))
-                    .foregroundStyle(Brand.muted)
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(share.locked ? Brand.muted : Brand.accent)
                     .frame(width: 18)
-                Text(share.name).font(.sans(13)).lineLimit(1)
+                Text(share.name).font(.sans(12.5)).lineLimit(1)
                 Spacer()
                 if share.locked {
-                    Text("Unlock").font(.sans(12, .medium)).foregroundStyle(Brand.accent)
+                    Text("Unlock").font(.sans(11.5, .semibold)).foregroundStyle(Brand.accent)
                 } else if share.encrypted, let relocks = share.relocksAt {
-                    Text("until \(Formatting.time(relocks))").font(.mono(12)).foregroundStyle(Brand.muted)
+                    Text("until \(Formatting.time(relocks))").font(.mono(10.5)).foregroundStyle(Brand.muted)
                 } else if !share.canWrite {
                     Tag(text: "Read only")
                 }
@@ -204,9 +209,9 @@ private struct ShareRow: View {
                     .font(.system(size: 9, weight: .semibold))
                     .foregroundStyle(Brand.muted)
             }
-            .padding(.horizontal, 8)
-            .frame(height: 36)
-            .background(hovering ? Brand.secondary : Color.clear, in: Brand.control)
+            .padding(.horizontal, 12)
+            .frame(height: 32)
+            .background(hovering ? Brand.secondary : Color.clear)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -233,9 +238,13 @@ private struct Tag: View {
     let text: String
 
     var body: some View {
-        Text(text)
-            .font(.mono(12))
+        Text(text.uppercased())
+            .font(.sans(9, .medium))
+            .tracking(0.8)
             .foregroundStyle(Brand.muted)
+            .padding(.horizontal, 5)
+            .padding(.vertical, 2)
+            .background(Brand.secondary, in: RoundedRectangle(cornerRadius: 4))
     }
 }
 
@@ -244,19 +253,23 @@ struct TransfersSection: View {
     let transfers: [Transfer]
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            SectionRule("Uploads") {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                SectionLabel(text: "Uploads")
+                Spacer()
                 let active = transfers.filter { $0.state == .active }.count
                 if active > 0 {
-                    Text("\(active) active").font(.mono(12)).foregroundStyle(Brand.muted)
+                    Text("\(active) active").font(.mono(10)).foregroundStyle(Brand.muted)
                 }
             }
             VStack(spacing: 0) {
                 ForEach(Array(transfers.enumerated()), id: \.element.id) { index, transfer in
-                    if index > 0 { Hairline() }
+                    if index > 0 { Rectangle().fill(Brand.border).frame(height: 1) }
                     TransferRow(transfer: transfer)
                 }
             }
+            .background(Brand.card)
+            .overlay(Rectangle().strokeBorder(Brand.border))
         }
     }
 }
@@ -270,28 +283,25 @@ private struct TransferRow: View {
                 Image(systemName: icon)
                     .font(.system(size: 11, weight: .semibold))
                     .foregroundStyle(tint)
-                Text(transfer.name).font(.sans(13, .medium)).lineLimit(1).truncationMode(.middle)
+                Text(transfer.name).font(.sans(12.5, .medium)).lineLimit(1).truncationMode(.middle)
                 Spacer(minLength: 6)
-                Text(stateText).font(.mono(12)).foregroundStyle(tint)
+                Text(stateText).font(.mono(11, .medium)).foregroundStyle(tint)
             }
-            // Only while it runs: a finished row's check and label say enough, and a
-            // full bar there would stack a colored rule on the row's hairline.
-            if transfer.state == .active {
-                GeometryReader { proxy in
-                    ZStack(alignment: .leading) {
-                        Rectangle().fill(Brand.secondary)
-                        Rectangle().fill(Brand.fill).frame(width: proxy.size.width * transfer.fraction)
-                    }
+            GeometryReader { proxy in
+                ZStack(alignment: .leading) {
+                    Rectangle().fill(Brand.secondary)
+                    Rectangle().fill(barColor).frame(width: proxy.size.width * transfer.fraction)
                 }
-                .frame(height: 3)
             }
+            .frame(height: 3)
             Text(detail)
-                .font(transfer.state == .failed ? .sans(11) : .mono(11))
+                .font(transfer.state == .failed ? .sans(11) : .mono(10.5))
                 .foregroundStyle(transfer.state == .failed ? Brand.danger : Brand.muted)
                 .lineLimit(2)
                 .truncationMode(.middle)
         }
-        .padding(.vertical, 10)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 9)
     }
 
     private var icon: String {
@@ -305,7 +315,15 @@ private struct TransferRow: View {
     private var tint: Color {
         switch transfer.state {
         case .active: return Brand.foreground
-        case .done: return Brand.ok
+        case .done: return Brand.accent
+        case .failed: return Brand.danger
+        }
+    }
+
+    private var barColor: Color {
+        switch transfer.state {
+        case .active: return Brand.fill
+        case .done: return Brand.accent
         case .failed: return Brand.danger
         }
     }

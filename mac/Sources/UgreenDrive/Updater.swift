@@ -302,19 +302,16 @@ struct UpdateButton: View {
             Button { Task { await updater.updateNow() } } label: {
                 HStack(spacing: 5) {
                     if case .installing = updater.state {
-                        ProgressView().controlSize(.mini)
+                        ProgressView().controlSize(.mini).tint(Brand.onBrand)
                     } else {
                         Image(systemName: "arrow.down.circle.fill").font(.system(size: 11, weight: .semibold))
-                            .foregroundStyle(Brand.accent)
                     }
-                    Text(label).font(.sans(12, .medium))
+                    Text(label).font(.sans(11.5, .semibold))
                 }
-                // Ghost: the view's one filled button is its main action.
-                .foregroundStyle(Brand.foreground)
-                .padding(.horizontal, 8)
-                .frame(height: 24)
-                .background(Brand.secondary, in: Brand.chip)
-                .overlay(Brand.chip.strokeBorder(Brand.borderStrong))
+                .foregroundStyle(Brand.onBrand)
+                .padding(.horizontal, 9)
+                .padding(.vertical, 4)
+                .background(Brand.fill, in: RoundedRectangle(cornerRadius: Brand.radius))
             }
             .buttonStyle(.plain)
             .fixedSize()
@@ -362,7 +359,7 @@ struct UpdateSetting: View {
                 .toggleStyle(.switch)
                 .controlSize(.mini)
                 .labelsHidden()
-                .tint(Brand.accent)
+                .tint(Brand.fill)
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 10)
