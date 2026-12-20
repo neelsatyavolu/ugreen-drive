@@ -344,7 +344,7 @@ func TestWhoamiAndSharesUnderstandShareObjects(t *testing.T) {
 func TestMoveServerKeepsTheSignIn(t *testing.T) {
 	h := newHarness(t)
 	h.mustRun(t, "move-server", "http://localhost:4321")
-	if h.tokens["localhost:4321"] != testToken || len(h.tokens) != 1 {
+	if h.tokens["localhost:4321"] != testToken || len(h.tokens) != 2 {
 		t.Fatalf("tokens=%v", h.tokens)
 	}
 	cfg, err := config.Load(h.env.ConfigDir)
@@ -353,5 +353,16 @@ func TestMoveServerKeepsTheSignIn(t *testing.T) {
 	}
 	if code := h.run("move-server"); code != ExitUsage {
 		t.Fatalf("no URL: exit %d", code)
+	}
+}
+
+// A sign-in copied to a new address is forgotten at both addresses, even
+// when the Drive can't be reached to revoke it.
+func TestLogoutForgetsCopiedSignIns(t *testing.T) {
+	h := newHarness(t)
+	h.mustRun(t, "move-server", "http://localhost:4321") // nothing listens there
+	h.mustRun(t, "logout")
+	if len(h.tokens) != 0 {
+		t.Fatalf("tokens left after logout: %v", h.tokens)
 	}
 }

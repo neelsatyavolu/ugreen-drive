@@ -7,7 +7,9 @@ import (
 	"fmt"
 	"io"
 	"net/url"
+	"slices"
 
+	"github.com/neelsatyavolu/ugreen-drive/cli/internal/api"
 	"github.com/neelsatyavolu/ugreen-drive/cli/internal/auth"
 	"github.com/neelsatyavolu/ugreen-drive/cli/internal/config"
 )
@@ -83,6 +85,7 @@ func cmdLogout(ctx context.Context, r *runner, args []string) error {
 	if err := r.env.Tokens.Delete(client.Base.Host); err != nil {
 		return err
 	}
+	r.forgetCopies(client)
 	out := map[string]any{"signed_out": true}
 	if warning != "" {
 		out["warning"] = warning
@@ -93,6 +96,21 @@ func cmdLogout(ctx context.Context, r *runner, args []string) error {
 			fmt.Fprintf(w, "(The Drive didn't confirm: %s)\n", warning)
 		}
 	})
+}
+
+// forgetCopies deletes the copies of client's sign-in that a Drive move left
+// at other hosts (Config.CopiedTo). A host holding a different sign-in keeps it.
+func (r *runner) forgetCopies(client *api.Client) {
+	for _, host := range r.cfg.CopiedTo {
+		if host == client.Base.Host {
+			continue
+		}
+		if token, err := r.env.Tokens.Get(host); err == nil && token == client.Token {
+			if err := r.env.Tokens.Delete(host); err != nil {
+				fmt.Fprintf(r.env.Stderr, "ugd: couldn't forget the sign-in at %s: %v\n", host, err)
+			}
+		}
+	}
 }
 
 func cmdWhoami(ctx context.Context, r *runner, args []string) error {
@@ -295,17 +313,24 @@ func (r *runner) moveServer(from, to *url.URL) (bool, error) {
 		case err != nil:
 			return false, err
 		default:
+			// Copy, don't move: the Mac app (or another tool) may still use the
+			// old address, and deleting its copy signed it out. Both copies are
+			// the same token, so `infocus logout` revokes them together.
 			if err := r.env.Tokens.Set(to.Host, token); err != nil {
-				return false, err
-			}
-			if err := r.env.Tokens.Delete(from.Host); err != nil {
 				return false, err
 			}
 			moved = true
 		}
 	}
-	if r.cfg.Server != to.String() {
+	copied := r.cfg.CopiedTo
+	for _, host := range []string{from.Host, to.Host} {
+		if moved && !slices.Contains(copied, host) {
+			copied = append(slices.Clone(copied), host)
+		}
+	}
+	if r.cfg.Server != to.String() || len(copied) != len(r.cfg.CopiedTo) {
 		r.cfg.Server = to.String()
+		r.cfg.CopiedTo = copied
 		if err := config.Save(r.env.ConfigDir, r.cfg); err != nil {
 			return false, err
 		}
