@@ -279,6 +279,11 @@ func cmdBackup(ctx context.Context, r *runner, args []string) error {
 	if err != nil {
 		return err
 	}
+	_, stopLAN, err := r.preferLAN(ctx, client)
+	if err != nil {
+		return err
+	}
+	defer stopLAN()
 	if client.Share == "" {
 		// The server picks a default share; pin it so the state can't match another one.
 		me, err := client.Me(ctx)

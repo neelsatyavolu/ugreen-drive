@@ -15,7 +15,7 @@ It's a fork of [InFocus Drive](https://github.com/neelsatyavolu/infocus-drive), 
 - **Big uploads.** Chunked, parallel and resumable, with several upload worker processes so one CPU core isn't the limit. Folder uploads can replace or merge, and merge skips files that haven't changed.
 - **Previews.** Images, video and audio (with seeking), PDF, text and Markdown. Video thumbnails come from ffmpeg.
 - **Share links.** Expiring public links for a file or a whole folder.
-- **LAN fast path.** When your browser can reach the NAS directly, the drive switches to its LAN address and skips the tunnel.
+- **LAN fast path.** When your browser, the Mac app or `ugd` can reach the NAS directly, it switches to the LAN address and skips the tunnel. `ugd whoami` shows which route the CLI uses; `--route internet` turns it off.
 - **Mac app.** A menu-bar app keeps the drive mounted in Finder at home and away, signed in with your NAS account, with live upload progress, an optional hourly backup of Mac folders to the drive, and automatic updates. See [docs/MAC-APP.md](docs/MAC-APP.md).
 - **Settings in the browser.** Name, public address, sign-in methods and linked people are set from the web UI, not config files.
 

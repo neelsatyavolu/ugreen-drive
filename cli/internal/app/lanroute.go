@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/base64"
+	"errors"
 	"net/url"
 	"time"
 
@@ -15,7 +16,79 @@ const (
 	lanProbeLimit = 3 * time.Second
 	lanRenewAt    = 30 * time.Minute // renew the LAN token this long before it expires
 	lanOriginTTL  = 15 * time.Minute // re-read the Drive's LAN address this often
+	lanWaitLimit  = 4 * time.Second  // longest a download waits to learn the route
 )
+
+// Route modes, from --route or UGD_ROUTE.
+const (
+	routeAuto     = "auto"     // the home network when reachable, else the internet
+	routeLAN      = "lan"      // the home network, or fail
+	routeInternet = "internet" // never the home network
+)
+
+func (r *runner) routeMode() (string, error) {
+	mode := r.g.route
+	if mode == "" {
+		mode = r.env.Getenv("UGD_ROUTE")
+	}
+	switch mode {
+	case "", routeAuto:
+		return routeAuto, nil
+	case routeLAN, routeInternet:
+		return mode, nil
+	}
+	return "", usagef("--route must be auto, lan or internet, not %q", mode)
+}
+
+// preferLAN puts client on the Drive's LAN address when this computer can
+// reach it (the same checks as the Mac app's helper), and keeps checking in
+// the background so a network change mid-transfer switches route. In auto
+// mode it returns at once: requests use the internet until the first check
+// finishes, and wait blocks until then (at most lanWaitLimit), for a
+// download that is one long request. stop ends the checks.
+func (r *runner) preferLAN(ctx context.Context, client *api.Client) (wait, stop func(), err error) {
+	noop := func() {}
+	mode, err := r.routeMode()
+	if err != nil || mode == routeInternet {
+		return noop, noop, err
+	}
+	client.LAN = &api.LANRoute{}
+	m := &lanMonitor{client: client}
+	lanCtx, cancel := context.WithCancel(ctx)
+	if mode == routeLAN {
+		m.check(lanCtx)
+		if client.LAN.Get() == nil {
+			cancel()
+			return nil, nil, errors.New("the Drive isn't reachable on this network (--route lan); use --route auto to go over the internet")
+		}
+	}
+	ready := make(chan struct{})
+	go func() {
+		if mode != routeLAN {
+			m.check(lanCtx)
+		}
+		close(ready)
+		m.loop(lanCtx, nil)
+	}()
+	wait = func() {
+		timer := time.NewTimer(lanWaitLimit)
+		defer timer.Stop()
+		select {
+		case <-ready:
+		case <-timer.C:
+		case <-ctx.Done():
+		}
+	}
+	return wait, cancel, nil
+}
+
+// routeName says how client reaches the Drive right now.
+func routeName(client *api.Client) string {
+	if client.LAN.Get() != nil {
+		return routeLAN
+	}
+	return routeInternet
+}
 
 // lanMonitor puts the helper on the Drive's LAN address while it's reachable
 // (on the home network) and keeps it there. It never sends a token to a
@@ -36,6 +109,11 @@ type lanMonitor struct {
 
 func (m *lanMonitor) run(ctx context.Context, probe <-chan struct{}) {
 	m.check(ctx)
+	m.loop(ctx, probe)
+}
+
+// loop re-checks every lanCheckEvery and on each probe until ctx ends.
+func (m *lanMonitor) loop(ctx context.Context, probe <-chan struct{}) {
 	ticker := time.NewTicker(lanCheckEvery)
 	defer ticker.Stop()
 	for {

@@ -150,6 +150,11 @@ func cmdSync(ctx context.Context, r *runner, args []string) error {
 	if err != nil {
 		return err
 	}
+	_, stopLAN, err := r.preferLAN(ctx, client)
+	if err != nil {
+		return err
+	}
+	defer stopLAN()
 	index, err := remoteIndex(ctx, client, root)
 	if err != nil {
 		return err

@@ -22,6 +22,12 @@ func cmdCat(ctx context.Context, r *runner, args []string) error {
 	if err != nil {
 		return err
 	}
+	wait, stopLAN, err := r.preferLAN(ctx, client)
+	if err != nil {
+		return err
+	}
+	defer stopLAN()
+	wait()
 	body, err := client.Download(ctx, args[0])
 	if err != nil {
 		return err
@@ -45,6 +51,11 @@ func cmdGet(ctx context.Context, r *runner, args []string) error {
 	if err != nil {
 		return err
 	}
+	wait, stopLAN, err := r.preferLAN(ctx, client)
+	if err != nil {
+		return err
+	}
+	defer stopLAN()
 	remote := api.CleanPath(rest[0])
 	entry, found, err := client.Stat(ctx, remote)
 	if err != nil {
@@ -68,6 +79,7 @@ func cmdGet(ctx context.Context, r *runner, args []string) error {
 			local = filepath.Join(local, name)
 		}
 	}
+	wait() // one long request: learn the route first
 	var body io.ReadCloser
 	if entry.IsDir {
 		body, err = client.DownloadZip(ctx, remote)

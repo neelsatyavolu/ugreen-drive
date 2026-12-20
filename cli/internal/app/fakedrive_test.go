@@ -52,6 +52,7 @@ type fakeDrive struct {
 	speedPuts  int            // /api/speedtest/upload requests
 	lanURL     string         // set by withLAN: the fake's "LAN address"
 	lanHits    int            // requests that arrived over the fake LAN
+	lanPaths   []string       // their paths, in order
 	uploads    int            // finished uploads (simple or chunked)
 	failUpload bool           // uploads fail with 507 (e.g. quota)
 	truncate   map[string]int // path → download is cut off after N bytes
@@ -129,6 +130,7 @@ func (d *fakeDrive) serve(w http.ResponseWriter, r *http.Request) {
 	viaLAN := r.Header.Get("X-Test-Lan") != ""
 	if viaLAN {
 		d.lanHits++
+		d.lanPaths = append(d.lanPaths, r.URL.Path)
 	}
 	switch r.URL.Path {
 	case "/api/health":

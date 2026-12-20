@@ -55,6 +55,11 @@ func cmdPut(ctx context.Context, r *runner, args []string) error {
 	if err != nil {
 		return err
 	}
+	_, stopLAN, err := r.preferLAN(ctx, client)
+	if err != nil {
+		return err
+	}
+	defer stopLAN()
 	if err := mkdirAll(ctx, client, plan.Dirs, nil); err != nil {
 		return err
 	}
@@ -95,6 +100,11 @@ func putOne(ctx context.Context, r *runner, source, dest string, force bool, exp
 	if err != nil {
 		return err
 	}
+	_, stopLAN, err := r.preferLAN(ctx, client)
+	if err != nil {
+		return err
+	}
+	defer stopLAN()
 	var file *os.File
 	if source == "-" {
 		file, err = stageStdin(r.env.Stdin)
