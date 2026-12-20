@@ -64,6 +64,14 @@ const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
 
+// One formatter each, made once: toLocaleDateString/toLocaleString build a new
+// Intl formatter on every call, which is most of the cost of drawing a long list.
+const DATE_FORMAT = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", year: "numeric" });
+// Same fields as Date.prototype.toLocaleString() with no options.
+const EXACT_FORMAT = new Intl.DateTimeFormat(undefined, {
+  year: "numeric", month: "numeric", day: "numeric", hour: "numeric", minute: "numeric", second: "numeric",
+});
+
 /** Relative for the last week, absolute date beyond that. */
 export function formatModified(iso) {
   if (!iso) return "—";
@@ -71,7 +79,7 @@ export function formatModified(iso) {
   if (Number.isNaN(date.getTime())) return "—";
 
   const delta = Date.now() - date.getTime();
-  if (delta < 0) return date.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
+  if (delta < 0) return DATE_FORMAT.format(date);
   if (delta < MINUTE) return "Just now";
   if (delta < HOUR) {
     const n = Math.floor(delta / MINUTE);
@@ -83,7 +91,7 @@ export function formatModified(iso) {
   }
   if (delta < 2 * DAY) return "Yesterday";
   if (delta < 7 * DAY) return `${Math.floor(delta / DAY)} days ago`;
-  return date.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
+  return DATE_FORMAT.format(date);
 }
 
 /** Full timestamp for tooltips. */
@@ -91,7 +99,7 @@ export function formatExact(iso) {
   if (!iso) return "";
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return "";
-  return date.toLocaleString();
+  return EXACT_FORMAT.format(date);
 }
 
 const EXTENSIONS = {

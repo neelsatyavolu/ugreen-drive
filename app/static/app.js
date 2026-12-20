@@ -2,9 +2,9 @@
  * ugreen-drive — file browser front end.
  * Talks to the FastAPI backend in api.js and renders the Blackletter UI (DESIGN.md).
  */
-import { bindEmailSignIn } from "./email-sign-in.js?v=20261220-upfix";
-import * as api from "./api.js?v=20261220-upfix";
-import { ApiError } from "./api.js?v=20261220-upfix";
+import { bindEmailSignIn } from "./email-sign-in.js?v=20261220-rows";
+import * as api from "./api.js?v=20261220-rows";
+import { ApiError } from "./api.js?v=20261220-rows";
 import {
   describeKind,
   displayName,
@@ -21,9 +21,10 @@ import {
   isUnderRecycle,
   pathParts,
   previewKind,
-} from "./format.js?v=20261220-upfix";
-import { $, el, icon, show } from "./dom.js?v=20261220-upfix";
-import { openSettingsModal } from "./settings.js?v=20261220-upfix";
+} from "./format.js?v=20261220-rows";
+import { $, el, icon, show } from "./dom.js?v=20261220-rows";
+import { createRowRenderer } from "./rows.js?v=20261220-rows";
+import { openSettingsModal } from "./settings.js?v=20261220-rows";
 import {
   setQuickScope,
   listFavorites,
@@ -32,7 +33,7 @@ import {
   listRecents,
   pushRecent,
   removePath,
-} from "./quick.js?v=20261220-upfix";
+} from "./quick.js?v=20261220-rows";
 
 const THEME_KEY = "ifd-theme";
 const VIEW_KEY = "ifd-view";
@@ -155,8 +156,12 @@ let searchTimer = null;
 const SKELETON_DELAY_MS = 200;
 const IFD_DND = "application/x-ugreen-drive-paths";
 
+// Made once: localeCompare with options builds a new collator per comparison,
+// which made sorting a big folder take tens of ms on every render.
+const NAME_COLLATOR = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
+
 function nameOrder(a, b) {
-  return a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: "base" });
+  return NAME_COLLATOR.compare(a.name, b.name);
 }
 
 function compareVisible(a, b) {
@@ -964,23 +969,15 @@ function patchFolderSizeDom() {
   for (const item of state.items || []) {
     if (!item.is_dir || !item._sizeLoaded) continue;
     const label = itemSizeLabel(item);
-    const rowSize = document.querySelector(`.row[data-path="${cssPath(item.path)}"] .row__size`);
+    const rowSize = listRows.nodeFor(item.path)?.querySelector(".row__size");
     if (rowSize) {
       rowSize.textContent = label;
       if (item.size_incomplete) rowSize.title = "Approximate — folder is large or still scanning";
       else rowSize.removeAttribute("title");
     }
-    const tileMeta = document.querySelector(`.tile[data-path="${cssPath(item.path)}"] .tile__meta`);
+    const tileMeta = gridTiles.nodeFor(item.path)?.querySelector(".tile__meta");
     if (tileMeta) tileMeta.textContent = label;
   }
-}
-
-/** Escape a path for use inside a CSS attribute selector. */
-function cssPath(path) {
-  if (typeof CSS !== "undefined" && typeof CSS.escape === "function") {
-    return CSS.escape(path || "");
-  }
-  return String(path || "").replace(/\\/g, "\\\\").replace(/"/g, '\\"');
 }
 
 async function refreshShortcuts() {
@@ -1270,7 +1267,7 @@ function showBrowser() {
 
 /** First-run setup (admins): its own module, loaded only when needed. */
 function openSetupScreen() {
-  import("./setup.js?v=20261220-upfix")
+  import("./setup.js?v=20261220-rows")
     .then(({ openSetup }) => openSetup({ toast, onDone: (name) => applyDriveName(name) }))
     .catch(() => toast("Couldn't open setup.", "error"));
 }
@@ -2019,112 +2016,150 @@ function thumbOrIcon(item, kind, { size, imgClass, iconPx }) {
   return wrap;
 }
 
+/* Rows and tiles are kept per item and reused while what they show is unchanged
+   (rows.js), so a click in a 5,000-item folder no longer rebuilds every row. */
+const listRows = createRowRenderer();
+const gridTiles = createRowRenderer();
+
+const RELATIVE_LABEL_MS = 8 * 24 * 60 * 60 * 1000; // formatModified is relative for the last week
+const mtimeMs = new WeakMap();
+
+/** The modified label only while it is relative ("5 minutes ago"): older ones never change. */
+function liveModifiedLabel(item) {
+  let ms = mtimeMs.get(item);
+  if (ms === undefined) {
+    ms = Date.parse(item.mtime) || 0;
+    mtimeMs.set(item, ms);
+  }
+  const age = Date.now() - ms;
+  return age >= 0 && age < RELATIVE_LABEL_MS ? formatModified(item.mtime) : "";
+}
+
+/** Everything a list row or grid tile shows or captures, besides the item itself. */
+function itemSignature(item, index) {
+  return [
+    index,
+    state.selection.has(item.path) ? 1 : 0,
+    index === state.cursorIndex ? 1 : 0,
+    state.openMenu === item.path ? 1 : 0,
+    itemSizeLabel(item),
+    item.size_incomplete ? 1 : 0,
+    liveModifiedLabel(item),
+  ].join("|");
+}
+
+/** Portal the open ⋯ menu to body — .panel { overflow:hidden } was clipping it. */
+function portalOpenMenu(renderer, anchorSelector) {
+  if (!state.openMenu) return;
+  const node = renderer.nodeFor(state.openMenu);
+  const item = (state.items || []).find((entry) => entry.path === state.openMenu);
+  if (!node || !item) return;
+  const menu = buildRowMenu(item);
+  document.body.append(menu);
+  if (state.menuAnchor) {
+    positionFixedMenuAtPoint(menu, state.menuAnchor.x, state.menuAnchor.y);
+  } else {
+    positionFixedMenu(menu, (anchorSelector && node.querySelector(anchorSelector)) || node);
+  }
+}
+
 function renderRows(items) {
-  const body = $("rows-body");
-  body.textContent = "";
   clearPortaledMenus();
+  listRows.render($("rows-body"), items, {
+    signature: itemSignature,
+    build: buildListRow,
+    onDone: () => portalOpenMenu(listRows, ".row__dots"),
+  });
+}
 
-  items.forEach((item, index) => {
-    const kind = describeKind(item);
-    const selected = state.selection.has(item.path);
+function buildListRow(item, index) {
+  const kind = describeKind(item);
+  const selected = state.selection.has(item.path);
 
-    const row = el("div", {
-      class: `row${isOpenableFolder(item) ? " row--folder" : ""}${index === state.cursorIndex ? " is-cursor" : ""}`,
-      role: "row",
-      "aria-selected": String(selected),
-      "data-path": item.path,
-      ondblclick: () => openItem(item),
+  const row = el("div", {
+    class: `row${isOpenableFolder(item) ? " row--folder" : ""}${index === state.cursorIndex ? " is-cursor" : ""}`,
+    role: "row",
+    "aria-selected": String(selected),
+    "data-path": item.path,
+    ondblclick: () => openItem(item),
+    onclick: (event) => {
+      if (state.suppressClick) return;
+      if (event.target.closest(".row__dots, .menu, .checkbox")) return;
+      // Folders open; media files preview; other files select (checkbox also selects).
+      if (isOpenableFolder(item) || previewKind(item)) {
+        openItem(item);
+        return;
+      }
+      selectRow(item, index, event);
+    },
+    oncontextmenu: (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      openRowMenu(item, index, { x: event.clientX, y: event.clientY });
+    },
+  });
+  bindItemDrag(row, item);
+  if (isOpenableFolder(item)) bindFolderDrop(row, item.path);
+
+  row.append(
+    el("button", {
+      type: "button",
+      class: "checkbox",
+      role: "checkbox",
+      "aria-checked": String(selected),
+      "aria-label": `Select ${item.name}`,
       onclick: (event) => {
-        if (state.suppressClick) return;
-        if (event.target.closest(".row__dots, .menu, .checkbox")) return;
-        // Folders open; media files preview; other files select (checkbox also selects).
-        if (isOpenableFolder(item) || previewKind(item)) {
-          openItem(item);
+        event.stopPropagation();
+        toggleSelection(item.path);
+        state.anchorIndex = index;
+        render();
+      },
+    }, [icon("#i-check", 11)]),
+  );
+
+  const label = displayName(item.name);
+  const name = el("div", { class: "row__name" }, [
+    thumbOrIcon(item, kind, { size: 64, imgClass: "row__thumb", iconPx: 28 }),
+    el("span", { class: "row__name-text", text: label, title: label }),
+  ]);
+  if (item.is_link) {
+    name.append(icon("#i-ext", 12, "flex:0 0 auto;opacity:.6"));
+  }
+  row.append(name);
+
+  row.append(el("span", { class: "row__kind", text: kind.label }));
+  row.append(
+    el("span", {
+      class: "row__size",
+      text: itemSizeLabel(item),
+      title: item.is_dir && item.size_incomplete ? "Approximate — folder is large or still scanning" : null,
+    }),
+  );
+  row.append(el("span", { class: "row__mod", text: formatModified(item.mtime), title: formatExact(item.mtime) }));
+
+  const dotsBtn = el(
+    "button",
+    {
+      type: "button",
+      class: "row__dots",
+      "aria-label": `Actions for ${item.name}`,
+      "aria-expanded": String(state.openMenu === item.path),
+      onclick: (event) => {
+        event.stopPropagation();
+        // Toggle when re-clicking ⋯ on the same row without a cursor anchor.
+        if (state.openMenu === item.path && !state.menuAnchor) {
+          state.openMenu = null;
+          state.menuAnchor = null;
+          render();
           return;
         }
-        selectRow(item, index, event);
+        openRowMenu(item, index, null);
       },
-      oncontextmenu: (event) => {
-        event.preventDefault();
-        event.stopPropagation();
-        openRowMenu(item, index, { x: event.clientX, y: event.clientY });
-      },
-    });
-    bindItemDrag(row, item);
-    if (isOpenableFolder(item)) bindFolderDrop(row, item.path);
-
-    row.append(
-      el("button", {
-        type: "button",
-        class: "checkbox",
-        role: "checkbox",
-        "aria-checked": String(selected),
-        "aria-label": `Select ${item.name}`,
-        onclick: (event) => {
-          event.stopPropagation();
-          toggleSelection(item.path);
-          state.anchorIndex = index;
-          render();
-        },
-      }, [icon("#i-check", 11)]),
-    );
-
-    const label = displayName(item.name);
-    const name = el("div", { class: "row__name" }, [
-      thumbOrIcon(item, kind, { size: 64, imgClass: "row__thumb", iconPx: 28 }),
-      el("span", { class: "row__name-text", text: label, title: label }),
-    ]);
-    if (item.is_link) {
-      name.append(icon("#i-ext", 12, "flex:0 0 auto;opacity:.6"));
-    }
-    row.append(name);
-
-    row.append(el("span", { class: "row__kind", text: kind.label }));
-    row.append(
-      el("span", {
-        class: "row__size",
-        text: itemSizeLabel(item),
-        title: item.is_dir && item.size_incomplete ? "Approximate — folder is large or still scanning" : null,
-      }),
-    );
-    row.append(el("span", { class: "row__mod", text: formatModified(item.mtime), title: formatExact(item.mtime) }));
-
-    const dotsBtn = el(
-      "button",
-      {
-        type: "button",
-        class: "row__dots",
-        "aria-label": `Actions for ${item.name}`,
-        "aria-expanded": String(state.openMenu === item.path),
-        onclick: (event) => {
-          event.stopPropagation();
-          // Toggle when re-clicking ⋯ on the same row without a cursor anchor.
-          if (state.openMenu === item.path && !state.menuAnchor) {
-            state.openMenu = null;
-            state.menuAnchor = null;
-            render();
-            return;
-          }
-          openRowMenu(item, index, null);
-        },
-      },
-      [icon("#i-dots", 15)],
-    );
-    row.append(dotsBtn);
-
-    body.append(row);
-
-    // Portal to body — .panel { overflow:hidden } was clipping the menu.
-    if (state.openMenu === item.path) {
-      const menu = buildRowMenu(item);
-      document.body.append(menu);
-      if (state.menuAnchor) {
-        positionFixedMenuAtPoint(menu, state.menuAnchor.x, state.menuAnchor.y);
-      } else {
-        positionFixedMenu(menu, dotsBtn);
-      }
-    }
-  });
+    },
+    [icon("#i-dots", 15)],
+  );
+  row.append(dotsBtn);
+  return row;
 }
 
 function buildRowMenu(item) {
@@ -2248,64 +2283,57 @@ function buildRowMenu(item) {
 }
 
 function renderGrid(items) {
-  const grid = $("state-grid");
-  grid.textContent = "";
   clearPortaledMenus();
-
-  items.forEach((item, index) => {
-    const kind = describeKind(item);
-    const selected = state.selection.has(item.path);
-    const tile = el(
-      "div",
-      {
-        class: `tile${isOpenableFolder(item) ? " tile--folder" : ""}${index === state.cursorIndex ? " is-cursor" : ""}`,
-        role: "button",
-        tabindex: "0",
-        "aria-selected": String(selected),
-        "data-path": item.path,
-        ondblclick: () => openItem(item),
-        onclick: (event) => {
-          if (state.suppressClick) return;
-          if (isOpenableFolder(item) || previewKind(item)) {
-            openItem(item);
-            return;
-          }
-          selectRow(item, index, event);
-        },
-        onkeydown: (event) => {
-          if (event.key === "Enter") openItem(item);
-        },
-        oncontextmenu: (event) => {
-          event.preventDefault();
-          event.stopPropagation();
-          openRowMenu(item, index, { x: event.clientX, y: event.clientY });
-        },
-      },
-      [
-        (() => {
-          const box = el("div", { class: "tile__thumb" });
-          box.append(thumbOrIcon(item, kind, { size: 256, imgClass: "tile__img", iconPx: 30 }));
-          return box;
-        })(),
-        el("div", { class: "tile__name", text: displayName(item.name), title: displayName(item.name) }),
-        el("div", { class: "tile__meta", text: item.is_dir ? itemSizeLabel(item) : formatSize(item.size) }),
-      ],
-    );
-    bindItemDrag(tile, item);
-    if (isOpenableFolder(item)) bindFolderDrop(tile, item.path);
-    grid.append(tile);
-
-    // Portal like renderRows — the grid clips absolutely-positioned children.
-    if (state.openMenu === item.path) {
-      const menu = buildRowMenu(item);
-      document.body.append(menu);
-      if (state.menuAnchor) {
-        positionFixedMenuAtPoint(menu, state.menuAnchor.x, state.menuAnchor.y);
-      } else {
-        positionFixedMenu(menu, tile);
-      }
-    }
+  // Portal like renderRows — the grid clips absolutely-positioned children.
+  gridTiles.render($("state-grid"), items, {
+    signature: itemSignature,
+    build: buildGridTile,
+    onDone: () => portalOpenMenu(gridTiles, null),
   });
+}
+
+function buildGridTile(item, index) {
+  const kind = describeKind(item);
+  const selected = state.selection.has(item.path);
+  const tile = el(
+    "div",
+    {
+      class: `tile${isOpenableFolder(item) ? " tile--folder" : ""}${index === state.cursorIndex ? " is-cursor" : ""}`,
+      role: "button",
+      tabindex: "0",
+      "aria-selected": String(selected),
+      "data-path": item.path,
+      ondblclick: () => openItem(item),
+      onclick: (event) => {
+        if (state.suppressClick) return;
+        if (isOpenableFolder(item) || previewKind(item)) {
+          openItem(item);
+          return;
+        }
+        selectRow(item, index, event);
+      },
+      onkeydown: (event) => {
+        if (event.key === "Enter") openItem(item);
+      },
+      oncontextmenu: (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        openRowMenu(item, index, { x: event.clientX, y: event.clientY });
+      },
+    },
+    [
+      (() => {
+        const box = el("div", { class: "tile__thumb" });
+        box.append(thumbOrIcon(item, kind, { size: 256, imgClass: "tile__img", iconPx: 30 }));
+        return box;
+      })(),
+      el("div", { class: "tile__name", text: displayName(item.name), title: displayName(item.name) }),
+      el("div", { class: "tile__meta", text: item.is_dir ? itemSizeLabel(item) : formatSize(item.size) }),
+    ],
+  );
+  bindItemDrag(tile, item);
+  if (isOpenableFolder(item)) bindFolderDrop(tile, item.path);
+  return tile;
 }
 
 /* ---------------------------------------------------------------------------
@@ -2346,9 +2374,9 @@ function gridColumns() {
 /** Keyboard cursor: move by delta through visibleItems(), optionally extending. */
 function scrollItemIntoView(item) {
   if (!item) return;
-  const container = state.view === "grid" ? $("state-grid") : $("rows-body");
-  const node = container?.querySelector(`[data-path="${CSS.escape(item.path)}"]`);
-  node?.scrollIntoView({ block: "nearest" });
+  const renderer = state.view === "grid" ? gridTiles : listRows;
+  renderer.flush();
+  renderer.nodeFor(item.path)?.scrollIntoView({ block: "nearest" });
 }
 
 function moveCursor(delta, extend) {
@@ -2476,7 +2504,7 @@ function openPreview(item) {
     downloadItems([item]);
     return;
   }
-  import("./viewer.js?v=20261220-upfix").then(({ openPreview: openViewer }) => {
+  import("./viewer.js?v=20261220-rows").then(({ openPreview: openViewer }) => {
     openViewer(item, {
       siblings: visibleItems().filter((entry) => previewKind(entry)),
       downloadUrl: api.downloadUrl,
