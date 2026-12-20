@@ -84,3 +84,18 @@ test('indeterminate row bar keeps its sweep phase across re-renders', () => {
   assert.equal(bar(render([upload()], [], 2600).rows).style.animationDelay, '-200ms');
   assert.equal(bar(render([upload({ progress: 0.5 })], [], 1500).rows).style.animationDelay, undefined);
 });
+
+test('a big batch draws at most 200 rows, failures first, and counts the rest', () => {
+  const uploads = [
+    ...Array.from({ length: 4 }, (_, i) => upload({ name: `active${i}` })),
+    ...Array.from({ length: 600 }, (_, i) => upload({ name: `queued${i}`, status: 'pending', progress: 0, loadedBytes: 0 })),
+    upload({ name: 'broken.bin', status: 'error', error: 'Not saved' }),
+  ];
+  const { nodes } = render(uploads);
+  const list = nodes.get('upload-list').children;
+  assert.equal(list.length, 201);
+  const names = list.slice(0, 200).map(row => row.children[0].children[1].children[0].text);
+  assert.deepEqual(names.slice(0, 5), ['active0', 'active1', 'active2', 'active3', 'broken.bin']);
+  assert.equal(list[200].children[0].text, 'and 405 more');
+  assert.match(nodes.get('upload-title').textContent, /Uploading 605 files/);
+});

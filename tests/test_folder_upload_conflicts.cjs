@@ -66,7 +66,7 @@ test('merge workers skip identical files and upload changed files', async () => 
     const sent = [];
     const h = setup({ items: [folder('Photos')], choices: ['merge'] });
     Object.assign(h.context, {
-      describeKind: () => ({}), renderUploads() {}, scheduleListingRefresh() {},
+      describeKind: () => ({}), renderUploads() {}, scheduleRenderUploads() {}, scheduleListingRefresh() {},
       loadFolder: async () => {}, clearTimeout() {}, handleMutationError: error => { throw error; },
       destinationInView: () => false, AbortController,
     });
