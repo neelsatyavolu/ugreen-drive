@@ -105,7 +105,30 @@ func mergeTransfer(_ incoming: Transfer, into list: [Transfer], now: Date) -> [T
     return pruneTransfers(others, now: now)
 }
 
+/// An upload the helper hasn't reported on for this long is shown as failed.
+/// While bytes move it reports twice a second, and a stalled piece is retried
+/// within about two minutes, so five silent minutes means the copy has stopped:
+/// say so instead of holding a percentage forever (it also kept app updates,
+/// which wait for transfers, from ever installing). A later report from the
+/// helper still replaces this, so an upload that does finish shows as done.
+let silentTransferLimit: TimeInterval = 5 * 60
+
 func pruneTransfers(_ list: [Transfer], now: Date) -> [Transfer] {
+    let checked = list.map { transfer -> Transfer in
+        guard transfer.state == .active, now.timeIntervalSince(transfer.updatedAt) > silentTransferLimit else {
+            return transfer
+        }
+        var stopped = transfer
+        stopped.state = .failed
+        stopped.error = "Stopped making progress. Copy the file again."
+        stopped.bytesPerSecond = 0
+        stopped.updatedAt = now // stays in the list as a recent failure
+        return stopped
+    }
+    return keepRecent(checked, now: now)
+}
+
+private func keepRecent(_ list: [Transfer], now: Date) -> [Transfer] {
     let active = list.filter { $0.state == .active }
     let finished = list.filter { $0.state != .active && now.timeIntervalSince($0.updatedAt) < 15 * 60 }
     return active + finished.prefix(4)
