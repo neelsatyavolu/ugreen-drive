@@ -40,6 +40,26 @@ jobs:
       - run: go test ./...
       - run: GOOS=windows go build ./...
 
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: cli/go.mod
+          cache-dependency-path: cli/go.sum
+      - name: Test the CLI on Windows
+        working-directory: cli
+        run: go test ./...
+      - name: Install ugd with install.ps1 (latest release) in Windows PowerShell
+        shell: powershell
+        run: |
+          $env:UGD_INSTALL_DIR = "$env:RUNNER_TEMP\ugd-bin"
+          .\cli\install.ps1
+          & "$env:RUNNER_TEMP\ugd-bin\ugd.exe" version
+          & "$env:RUNNER_TEMP\ugd-bin\ugd.exe" help | Select-Object -First 5
+          if (([Environment]::GetEnvironmentVariable('Path','User') -split ';') -notcontains "$env:RUNNER_TEMP\ugd-bin") { throw "PATH not updated" }
+
   mac:
     runs-on: macos-latest
     steps:
@@ -120,7 +140,7 @@ jobs:
         run: |
           VERSION="${GITHUB_REF_NAME#v}"
           mkdir -p ../dist
-          for target in darwin/arm64 darwin/amd64 linux/amd64 linux/arm64 windows/amd64; do
+          for target in darwin/arm64 darwin/amd64 linux/amd64 linux/arm64 windows/amd64 windows/arm64; do
             os="${target%/*}"; arch="${target#*/}"; ext=""
             [ "$os" = windows ] && ext=".exe"
             GOOS=$os GOARCH=$arch CGO_ENABLED=0 go build -trimpath \

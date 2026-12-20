@@ -11,7 +11,7 @@ fail() { printf 'ugd install: %s\n' "$1" >&2; exit 1; }
 case "$(uname -s)" in
   Darwin) OS=darwin ;;
   Linux) OS=linux ;;
-  *) fail "unsupported system $(uname -s); on Windows download ugd-windows-amd64.exe from https://github.com/$REPO/releases" ;;
+  *) fail "unsupported system $(uname -s); on Windows run in PowerShell: irm https://raw.githubusercontent.com/$REPO/main/cli/install.ps1 | iex" ;;
 esac
 case "$(uname -m)" in
   x86_64 | amd64) ARCH=amd64 ;;
