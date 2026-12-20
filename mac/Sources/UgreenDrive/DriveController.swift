@@ -36,6 +36,9 @@ final class DriveController: ObservableObject {
     private var mountURL: URL?
     private var loginRun: CLIRun?
     private var working = false
+    /// When the helper last crashed; a second crash soon after skips the quick
+    /// same-port restart and backs off instead (no tight crash loop).
+    private var lastCrash: Date?
     private var checking = false
     private var restartDelay: UInt64 = 1
     private let pathMonitor = NWPathMonitor()
@@ -474,19 +477,75 @@ final class DriveController: ObservableObject {
         case .exited:
             helperStopped()
             status.helperRestarts += 1
-            // Crashed: drop the volume now (nothing may keep talking to a
-            // port that is free again), then start a new helper and remount.
-            if let volume = connectedVolume {
-                connection = .connecting
-                try? Mounter.unmount(volume, force: true)
+            helperCrashed()
+        }
+    }
+
+    /// The helper died. First try to bring a new one up on the same port with
+    /// the same password: the mounted volume then keeps working, and Finder
+    /// windows stay open. Remounting instead takes macOS over a minute after
+    /// its server vanished (75 s measured), and could leave a dead "Neel Drive"
+    /// next to a new "Neel Drive-1". If the port can't be had back (something
+    /// else took it), the volume goes at once, then a fresh helper and mount.
+    private func helperCrashed() {
+        let volume = connectedVolume
+        let now = Date()
+        let crashLoop = Self.isCrashLoop(lastCrash: lastCrash, now: now)
+        lastCrash = now
+        guard wantsConnected, !crashLoop, let volume, let port = mountURL?.port, !davPassword.isEmpty else {
+            dropVolumeAndReconnect(volume)
+            return
+        }
+        working = true // keeps the timer's ensureConnected from starting a second helper
+        Task {
+            defer { working = false }
+            if await restartHelper(onPort: port) {
+                connection = .connected(volume)
+                return
             }
-            guard wantsConnected else { return }
-            let delay = restartDelay
-            restartDelay = min(restartDelay * 2, 30)
-            Task {
-                try? await Task.sleep(nanoseconds: delay * 1_000_000_000)
-                await ensureConnected()
+            dropVolumeAndReconnect(volume)
+        }
+    }
+
+    nonisolated static let crashLoopWindow: TimeInterval = 60
+
+    /// A crash within a minute of the last one: back off instead of restarting at once.
+    nonisolated static func isCrashLoop(lastCrash: Date?, now: Date) -> Bool {
+        guard let lastCrash else { return false }
+        return now.timeIntervalSince(lastCrash) < crashLoopWindow
+    }
+
+    /// Starts a helper on `port`, the one the mounted volume points at.
+    /// Returns false (and leaves no helper running) if it got another port or
+    /// didn't start.
+    private func restartHelper(onPort port: Int) async -> Bool {
+        do {
+            let url = try await dav.start(server: serverURL, port: port, password: davPassword, name: driveName)
+            guard url.port == port else {
+                dav.stop()
+                return false
             }
+            mountURL = url
+            status.helperSince = Date()
+            return true
+        } catch {
+            return false
+        }
+    }
+
+    /// The old way back from a crash: unmount (nothing may keep talking to a
+    /// port that is free again), then a new helper and mount after a backoff.
+    private func dropVolumeAndReconnect(_ volume: URL?) {
+        if let volume {
+            connection = .connecting
+            try? Mounter.unmount(volume, force: true)
+        }
+        guard wantsConnected else { return }
+        let delay = restartDelay
+        restartDelay = min(restartDelay * 2, 30)
+        Task {
+            try? await Task.sleep(nanoseconds: delay * 1_000_000_000)
+            await ensureConnected()
         }
     }
 
