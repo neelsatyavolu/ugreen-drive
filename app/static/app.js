@@ -2,9 +2,10 @@
  * ugreen-drive — file browser front end.
  * Talks to the FastAPI backend in api.js and renders the Blackletter UI (DESIGN.md).
  */
-import { bindEmailSignIn } from "./email-sign-in.js?v=20261220-upfix";
-import * as api from "./api.js?v=20261220-upfix";
-import { ApiError } from "./api.js?v=20261220-upfix";
+import { bindEmailSignIn } from "./email-sign-in.js?v=20261220-lanboot";
+import { lanBootPlan } from "./lan.js?v=20261220-lanboot";
+import * as api from "./api.js?v=20261220-lanboot";
+import { ApiError } from "./api.js?v=20261220-lanboot";
 import {
   describeKind,
   displayName,
@@ -21,9 +22,9 @@ import {
   isUnderRecycle,
   pathParts,
   previewKind,
-} from "./format.js?v=20261220-upfix";
-import { $, el, icon, show } from "./dom.js?v=20261220-upfix";
-import { openSettingsModal } from "./settings.js?v=20261220-upfix";
+} from "./format.js?v=20261220-lanboot";
+import { $, el, icon, show } from "./dom.js?v=20261220-lanboot";
+import { openSettingsModal } from "./settings.js?v=20261220-lanboot";
 import {
   setQuickScope,
   listFavorites,
@@ -32,7 +33,7 @@ import {
   listRecents,
   pushRecent,
   removePath,
-} from "./quick.js?v=20261220-upfix";
+} from "./quick.js?v=20261220-lanboot";
 
 const THEME_KEY = "ifd-theme";
 const VIEW_KEY = "ifd-view";
@@ -1270,7 +1271,7 @@ function showBrowser() {
 
 /** First-run setup (admins): its own module, loaded only when needed. */
 function openSetupScreen() {
-  import("./setup.js?v=20261220-upfix")
+  import("./setup.js?v=20261220-lanboot")
     .then(({ openSetup }) => openSetup({ toast, onDone: (name) => applyDriveName(name) }))
     .catch(() => toast("Couldn't open setup.", "error"));
 }
@@ -2476,7 +2477,7 @@ function openPreview(item) {
     downloadItems([item]);
     return;
   }
-  import("./viewer.js?v=20261220-upfix").then(({ openPreview: openViewer }) => {
+  import("./viewer.js?v=20261220-lanboot").then(({ openPreview: openViewer }) => {
     openViewer(item, {
       siblings: visibleItems().filter((entry) => previewKind(entry)),
       downloadUrl: api.downloadUrl,
@@ -5368,12 +5369,10 @@ async function maybePreferLan(me) {
   if (readStored(FORCE_CLOUD_KEY, "") === "1" && params.get("lan") !== "1") return false;
 
   const lanOrigin = (me?.lan_origin || "").replace(/\/$/, "");
-  if (!me?.lan_prefer || !lanOrigin) return false;
-  if (isLanHost(lanOrigin) || me.via_lan) return false;
-
   const forceLan = params.get("lan") === "1";
-  const reachable = forceLan || (await probeLanReachable(lanOrigin, 600));
-  if (!reachable) return false;
+  const plan = lanBootPlan(me, { forceLan, onLanHost: isLanHost(lanOrigin) });
+  if (plan === "stay") return false;
+  if (plan === "probe" && !(await probeLanReachable(lanOrigin, 600))) return false;
 
   // Only hand off after sign-in. OAuth callback always lands on the public
   // host (Google redirect_uri); bouncing unsigned users to LAN first caused
