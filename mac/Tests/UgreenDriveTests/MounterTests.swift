@@ -29,3 +29,11 @@ final class MounterTableTests: XCTestCase {
         }
     }
 }
+
+final class PanelTopPinTests: XCTestCase {
+    func testOriginKeepsTheTopEdgeWhenThePanelShrinksOrGrows() {
+        // Panel opened with its top at y=1080 (just under the menu bar).
+        XCTAssertEqual(PanelTopPin.PinView.originY(top: 1080, height: 700), 380)
+        XCTAssertEqual(PanelTopPin.PinView.originY(top: 1080, height: 520), 560)
+    }
+}
