@@ -5,13 +5,14 @@
 set -u
 
 R="${UGD_ROOT:-}"
-MODE=install PROJECT_PATH="" IMAGE="" PUBLIC_URL="" DRIVE_NAME="" TZ_NAME="" PORT=8790
+MODE=install PROJECT_PATH="" IMAGE="" PUBLIC_URL="" UGOS_URL="" DRIVE_NAME="" TZ_NAME="" PORT=8790
 for kv in "$@"; do
   case "$kv" in
     mode=*) MODE="${kv#*=}" ;;
     path=*) PROJECT_PATH="${kv#*=}" ;;
     image=*) IMAGE="${kv#*=}" ;;
     public_url=*) PUBLIC_URL="${kv#*=}" ;;
+    ugos_url=*) UGOS_URL="${kv#*=}" ;;
     name=*) DRIVE_NAME="${kv#*=}" ;;
     tz=*) TZ_NAME="${kv#*=}" ;;
     port=*) PORT="${kv#*=}" ;;
@@ -102,6 +103,7 @@ touch "$ENVF"
 set_env DRIVE_NAME "$DRIVE_NAME"
 set_env TZ "$TZ_NAME"
 set_env PUBLIC_BASE_URL "$PUBLIC_URL"
+set_env UGOS_ADMIN_PATH "$UGOS_URL"
 set_env TUNNEL_TOKEN "$TUNNEL_TOKEN"
 set_env SETUP_DONE 1
 chmod 600 "$ENVF"

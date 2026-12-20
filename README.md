@@ -61,6 +61,8 @@ Setup walks through this, but here are the same steps for reference:
 4. Under **Public hostname**, add for example `drive.example.com` with service type **HTTP** and URL `localhost:8790`.
 5. Enter `https://drive.example.com` as the public address in setup. **Save and check** waits for the tunnel to connect, then fetches the address from the NAS to make sure it reaches this drive.
 
+To reach the UGOS web interface from anywhere too, add a second public hostname to the same tunnel, for example `ugos.example.com` with URL `localhost:9999`, and pass `--ugos-url https://ugos.example.com` to `ugd install` so the sidebar's UGOS link opens it.
+
 Browsers on your home network still switch to the LAN address on their own, so big transfers at home skip the tunnel. If you already run `cloudflared` elsewhere, leave the token empty and point that tunnel at `http://<NAS-IP>:8790` instead.
 
 ### Google sign-in or email codes (optional)
