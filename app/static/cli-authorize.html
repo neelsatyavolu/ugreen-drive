@@ -6,21 +6,20 @@
   <meta name="robots" content="noindex, nofollow" />
   <meta name="color-scheme" content="dark light" />
   <title>Drive</title>
-  <link rel="icon" type="image/png" sizes="32x32" href="/assets/favicon-32.png?v=20261129-review" />
-  <link rel="apple-touch-icon" href="/assets/apple-touch-icon.png?v=20261129-review" />
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;1,6..72,400&amp;family=Geist:wght@400;500&amp;family=Geist+Mono:wght@400;500&amp;display=swap" />
+  <link rel="icon" type="image/png" sizes="32x32" href="/assets/favicon-32.png?v=20261220-blue" />
+  <link rel="apple-touch-icon" href="/assets/apple-touch-icon.png?v=20261220-blue" />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;1,6..72,400&amp;family=Geist:wght@400;500;600&amp;family=Geist+Mono:wght@400;500&amp;display=swap" />
   <style>
     html, body { margin: 0; background: #0E0E0D; color: #F2F0EA; color-scheme: dark; }
     html.light, html.light body { background: #F7F5EF; color: #16161A; color-scheme: light; }
   </style>
-  <link rel="stylesheet" href="/assets/app.css?v=20261129-review" />
-  <script type="module" src="/assets/cli-authorize.js?v=20261129-review"></script>
+  <link rel="stylesheet" href="/assets/app.css?v=20261220-blue" />
+  <script type="module" src="/assets/cli-authorize.js?v=20261220-blue"></script>
 </head>
 <body class="share-body">
 <div class="share">
   <header class="share__bar">
     <div class="wordmark">
-      <span class="wordmark__mark" aria-hidden="true"></span>
       <span class="wordmark__name" data-drive-name>Drive</span>
     </div>
   </header>
@@ -29,7 +28,7 @@
       <p id="cli-loading">Loading…</p>
 
       <div id="cli-signin" hidden>
-        <h1 class="cli-auth__title">Sign in to connect your Mac</h1>
+        <h1 class="cli-auth__title">Sign in to connect this device</h1>
         <p>Sign in with your NAS account in the tab this opens, then come back here. This page updates by itself.</p>
         <div class="cli-auth__actions">
           <a class="btn btn--primary" href="/" target="_blank" rel="noopener">Sign in</a>
@@ -37,11 +36,11 @@
       </div>
 
       <form id="cli-consent" method="post" action="/api/cli/authorize" hidden>
-        <h1 class="cli-auth__title">Connect this Mac?</h1>
+        <h1 class="cli-auth__title">Connect this device?</h1>
         <p><strong id="cli-device"></strong> wants to use the drive as <strong id="cli-user"></strong>.</p>
         <p>Check that the app shows this code:</p>
         <p class="cli-auth__code" id="cli-code" aria-label="Confirmation code"></p>
-        <p class="cli-auth__note">It can list, read, upload, change and delete every file you can reach here. Only allow this if you just clicked Sign in in the Mac app (or ran <code>ugd login</code>) and the code matches.</p>
+        <p class="cli-auth__note">It can list, read, upload, change and delete every file you can reach here. Only allow this if you just clicked Sign in in the Mac app or ran <code>ugd login</code>, and the code matches.</p>
         <input type="hidden" name="port" id="cli-port" />
         <input type="hidden" name="state" id="cli-state" />
         <input type="hidden" name="challenge" id="cli-challenge" />
@@ -53,7 +52,7 @@
       </form>
 
       <div id="cli-error" hidden>
-        <h1 class="cli-auth__title">Can't connect this Mac</h1>
+        <h1 class="cli-auth__title">Can't connect this device</h1>
         <p id="cli-error-text"></p>
       </div>
     </section>

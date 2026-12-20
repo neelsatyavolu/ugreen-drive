@@ -6,16 +6,16 @@
   <meta name="color-scheme" content="dark" id="meta-color-scheme" />
   <meta name="theme-color" content="#0E0E0D" id="meta-theme-color" />
   <title>Drive</title>
-  <link rel="icon" type="image/png" sizes="32x32" href="/assets/favicon-32.png?v=20261129-review" />
-  <link rel="apple-touch-icon" href="/assets/apple-touch-icon.png?v=20261129-review" />
+  <link rel="icon" type="image/png" sizes="32x32" href="/assets/favicon-32.png?v=20261220-blue" />
+  <link rel="apple-touch-icon" href="/assets/apple-touch-icon.png?v=20261220-blue" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link rel="modulepreload" href="/assets/app.js?v=20261129-review" />
-  <link rel="modulepreload" href="/assets/api.js?v=20261129-review" />
-  <link rel="modulepreload" href="/assets/format.js?v=20261129-review" />
-  <link rel="modulepreload" href="/assets/dom.js?v=20261129-review" />
-  <link rel="modulepreload" href="/assets/quick.js?v=20261129-review" />
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;1,6..72,400&amp;family=Geist:wght@400;500&amp;family=Geist+Mono:wght@400;500&amp;display=swap" />
+  <link rel="modulepreload" href="/assets/app.js?v=20261220-blue" />
+  <link rel="modulepreload" href="/assets/api.js?v=20261220-blue" />
+  <link rel="modulepreload" href="/assets/format.js?v=20261220-blue" />
+  <link rel="modulepreload" href="/assets/dom.js?v=20261220-blue" />
+  <link rel="modulepreload" href="/assets/quick.js?v=20261220-blue" />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;1,6..72,400&amp;family=Geist:wght@400;500;600&amp;family=Geist+Mono:wght@400;500&amp;display=swap" />
   <!-- Critical theme paint before app.css — stops reload FOUC (light sidebar / dark main). -->
   <style id="ugd-theme-critical">
     html, body { margin: 0; background: #0E0E0D; color: #F2F0EA; color-scheme: dark; }
@@ -35,9 +35,8 @@
     .boot.is-done { opacity: 0; visibility: hidden; pointer-events: none; }
     html.light .boot { background: #F7F5EF; color: #16161A; }
     .boot__mark { display: flex; align-items: center; gap: 12px; }
-    .boot__square { width: 14px; height: 14px; background: #4C8DFF; border-radius: 4px; display: block; }
     .boot__mark span[data-drive-name] {
-      font-family: "Newsreader", Georgia, serif; font-weight: 500; font-size: 21px; line-height: 1; color: inherit;
+      font-family: "Newsreader", Georgia, serif; font-weight: 500; font-size: 18px; line-height: 1; color: inherit;
     }
     .boot__label {
       font-size: 13px; font-weight: 400;
@@ -56,7 +55,7 @@
       .boot { transition: none; }
     }
   </style>
-  <link rel="stylesheet" href="/assets/app.css?v=20261129-review" />
+  <link rel="stylesheet" href="/assets/app.css?v=20261220-blue" />
   <script>
     // Sync theme class + browser color-scheme before first paint (and after bfcache).
     (function () {
@@ -91,7 +90,6 @@
 <!-- Visible until app.js finishes /api/me and shows login or browser. -->
 <div class="boot" id="screen-boot" role="status" aria-live="polite" aria-busy="true">
   <div class="boot__mark">
-    <span class="boot__square" aria-hidden="true"></span>
     <span data-drive-name>Drive</span>
   </div>
   <div class="boot__spin" aria-hidden="true"></div>
@@ -165,7 +163,6 @@
 <div class="login" id="screen-login" hidden>
   <div class="login__hero">
     <div class="wordmark">
-      <span class="wordmark__mark" aria-hidden="true"></span>
       <span class="wordmark__name" data-drive-name>Drive</span>
     </div>
     <div class="login__pitch">
@@ -255,7 +252,6 @@
 
   <aside class="sidebar" id="sidebar">
     <div class="sidebar__brand">
-      <span class="wordmark__mark" aria-hidden="true"></span>
       <span data-drive-name>Drive</span>
     </div>
     <div class="lan-badge" id="lan-badge" hidden aria-live="polite"></div>
@@ -429,7 +425,7 @@
         <div class="state__title">Nothing in here yet</div>
         <p>This folder is empty. Drop files anywhere on this page to upload them, or make a new folder.</p>
         <div class="state__actions">
-          <button type="button" class="btn btn--primary" data-act="upload"><svg width="15" height="15"><use href="#i-upload"></use></svg>Upload</button>
+          <button type="button" class="btn" data-act="upload"><svg width="15" height="15"><use href="#i-upload"></use></svg>Upload</button>
           <button type="button" class="btn" data-act="newfolder"><svg width="15" height="15"><use href="#i-folder-plus"></use></svg>New folder</button>
         </div>
       </div>
@@ -521,6 +517,6 @@
 
 <input type="file" id="file-input" multiple hidden />
 <input type="file" id="folder-input" webkitdirectory directory multiple hidden />
-<script src="/assets/app.js?v=20261129-review" type="module"></script>
+<script src="/assets/app.js?v=20261220-blue" type="module"></script>
 </body>
 </html>

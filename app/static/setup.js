@@ -4,9 +4,9 @@
  * other people get in. Opens on its own until it is finished or skipped; Settings
  * can open it again. Everything is saved through /api/admin/settings.
  */
-import * as api from "./api.js?v=20261129-review";
-import { ApiError } from "./api.js?v=20261129-review";
-import { el, icon } from "./dom.js?v=20261129-review";
+import * as api from "./api.js?v=20261220-blue";
+import { ApiError } from "./api.js?v=20261220-blue";
+import { el, icon } from "./dom.js?v=20261220-blue";
 
 const STEPS = ["Name", "Away from home", "People", "Done"];
 const TUNNEL_WAIT_MS = 30000;
@@ -76,7 +76,6 @@ export async function openSetup(ui) {
   const root = el("div", { class: "setup", role: "dialog", "aria-modal": "true", "aria-labelledby": "setup-title" }, [
     el("aside", { class: "setup__aside" }, [
       el("div", { class: "wordmark" }, [
-        el("span", { class: "wordmark__mark", "aria-hidden": "true" }),
         el("span", { class: "wordmark__name", text: "Set up your drive" }),
       ]),
       stepList,
