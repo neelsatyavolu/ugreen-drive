@@ -8,6 +8,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"golang.org/x/term"
 	"io"
 	"net/http"
 	"os"
@@ -97,12 +98,13 @@ func init() {
 		"unlock":      {cmdUnlock, "unlock [--key-file PATH] | unlock --nas-sign-in", "Unlock your encrypted personal folder for 24 hours"},
 		"webdav":      {cmdWebdav, "webdav [--addr 127.0.0.1:PORT] [--name NAME]", "Serve your shares to Finder over local WebDAV (used by the Mac app)"},
 		"version":     {cmdVersion, "version", "Print the CLI version"},
+		"install":     {cmdInstall, installUsage, "Install or update the Drive on a Ugreen NAS over SSH"},
 		"help":        {cmdHelp, "help [agents]", "Show help (help agents: guide for AI agents)"},
 	}
 }
 
 var commandOrder = []string{
-	"login", "logout", "whoami", "move-server", "shares", "share", "unlock",
+	"install", "login", "logout", "whoami", "move-server", "shares", "share", "unlock",
 	"ls", "tree", "search", "cat", "get", "put", "sync", "backup", "edit",
 	"mkdir", "mv", "rename", "rm", "webdav", "version", "help",
 }
@@ -325,14 +327,14 @@ func DefaultEnv() (Env, error) {
 	if err != nil {
 		return Env{}, err
 	}
-	info, _ := os.Stdin.Stat()
-	errInfo, _ := os.Stderr.Stat()
+	// term.IsTerminal, not ModeCharDevice: /dev/null is a character device too, and
+	// agents often run commands with stdin from /dev/null.
 	return Env{
-		StderrIsTTY: errInfo != nil && errInfo.Mode()&os.ModeCharDevice != 0,
+		StderrIsTTY: term.IsTerminal(int(os.Stderr.Fd())),
 		Stdin:       os.Stdin,
 		Stdout:      os.Stdout,
 		Stderr:      os.Stderr,
-		StdinIsTTY:  info != nil && info.Mode()&os.ModeCharDevice != 0,
+		StdinIsTTY:  term.IsTerminal(int(os.Stdin.Fd())),
 		ConfigDir:   dir,
 		Tokens:      config.Keychain{},
 		HTTP:        &http.Client{Transport: traceUpstream(fastTransport())},
