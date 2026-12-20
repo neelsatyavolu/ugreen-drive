@@ -61,6 +61,7 @@ type globals struct {
 	json   bool
 	share  string
 	server string
+	route  string // --route: auto, lan or internet
 	help   bool
 }
 
@@ -130,6 +131,9 @@ func usagef(format string, args ...any) error { return usageError{fmt.Sprintf(fo
 func Run(ctx context.Context, argv []string, env Env) int {
 	g, rest, err := splitGlobals(argv)
 	r := &runner{env: env, g: g}
+	if err == nil {
+		_, err = r.routeMode() // a bad --route / UGD_ROUTE fails every command
+	}
 	if err != nil {
 		return r.fail(err)
 	}
@@ -172,7 +176,7 @@ func splitGlobals(argv []string) (globals, []string, error) {
 			g.json = true
 		case "-h", "--help":
 			g.help = true
-		case "--share", "--server":
+		case "--share", "--server", "--route":
 			if !hasValue {
 				if i+1 >= len(argv) {
 					return g, nil, usagef("%s needs a value", name)
@@ -180,10 +184,13 @@ func splitGlobals(argv []string) (globals, []string, error) {
 				i++
 				value = argv[i]
 			}
-			if name == "--share" {
+			switch name {
+			case "--share":
 				g.share = value
-			} else {
+			case "--server":
 				g.server = value
+			default:
+				g.route = value
 			}
 		case "--":
 			return g, append(rest, argv[i+1:]...), nil
@@ -311,7 +318,7 @@ func (r *runner) emit(v any, human func(w io.Writer)) error {
 
 func printUsage(w io.Writer) {
 	fmt.Fprintln(w, "ugd — Ugreen Drive from your terminal")
-	fmt.Fprintln(w, "\nusage: ugd [--json] [--share NAME] [--server URL] <command> [args]")
+	fmt.Fprintln(w, "\nusage: ugd [--json] [--share NAME] [--server URL] [--route auto|lan|internet] <command> [args]")
 	fmt.Fprintln(w, "\ncommands:")
 	for _, name := range commandOrder {
 		cmd := commands[name]

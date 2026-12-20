@@ -121,6 +121,11 @@ func cmdWhoami(ctx context.Context, r *runner, args []string) error {
 	if err != nil {
 		return err
 	}
+	wait, stopLAN, err := r.preferLAN(ctx, client)
+	if err != nil {
+		return err
+	}
+	defer stopLAN()
 	me, err := client.Me(ctx)
 	if err != nil {
 		return err
@@ -128,12 +133,22 @@ func cmdWhoami(ctx context.Context, r *runner, args []string) error {
 	if !me.Authenticated {
 		return exitError{ExitAuth, "sign-in expired or revoked; run ugd login"}
 	}
-	return r.emit(me, func(w io.Writer) {
+	wait()
+	route := routeName(client)
+	out := struct {
+		api.Me
+		Route string `json:"route"`
+	}{me, route}
+	return r.emit(out, func(w io.Writer) {
 		who := me.Username
 		if me.Email != "" {
 			who += " (" + me.Email + ")"
 		}
-		fmt.Fprintf(w, "%s\nshare: %s\nserver: %s\n", who, me.Share, client.Base.Host)
+		via := "internet"
+		if lan := client.LAN.Get(); lan != nil {
+			via = "home network (" + lan.Base.Host + ")"
+		}
+		fmt.Fprintf(w, "%s\nshare: %s\nserver: %s\nroute: %s\n", who, me.Share, client.Base.Host, via)
 	})
 }
 
@@ -241,6 +256,11 @@ Paths are relative to the share root: "Documents/Taxes/2026.pdf".
 "ugd --json shares" lists the shares you can open (id, name, can_write).
 Use --share ID (or "ugd share use ID") for another one; personal folders
 have ids like "~username".
+
+Home network: get, cat, put, sync and backup go straight to the NAS (no tunnel)
+when this computer can reach it, and switch back to the internet if the network
+changes mid-transfer. "ugd whoami" shows the route. --route internet (or
+UGD_ROUTE=internet) never uses the home network; --route lan fails unless it can.
 
 Read:
   ugd --json ls "Documents"                  folder listing (items[].mtime_ns, size, is_dir)

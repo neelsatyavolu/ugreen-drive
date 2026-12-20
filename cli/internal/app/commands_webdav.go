@@ -72,7 +72,11 @@ func cmdWebdav(ctx context.Context, r *runner, args []string) error {
 	var once sync.Once
 	events := &eventWriter{enc: json.NewEncoder(r.env.Stdout)}
 	probe := make(chan struct{}, 1) // "probe" on stdin: the network changed
-	if !*noLAN {
+	mode, err := r.routeMode()
+	if err != nil {
+		return err
+	}
+	if !*noLAN && mode != routeInternet {
 		client.LAN = &api.LANRoute{OnChange: func(lan bool) {
 			via := "internet"
 			if lan {
