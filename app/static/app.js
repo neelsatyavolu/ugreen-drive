@@ -2,9 +2,9 @@
  * ugreen-drive — file browser front end.
  * Talks to the FastAPI backend in api.js and renders the Blackletter UI (DESIGN.md).
  */
-import { bindEmailSignIn } from "./email-sign-in.js?v=20261220-blue";
-import * as api from "./api.js?v=20261220-blue";
-import { ApiError } from "./api.js?v=20261220-blue";
+import { bindEmailSignIn } from "./email-sign-in.js?v=20261220-ifblue";
+import * as api from "./api.js?v=20261220-ifblue";
+import { ApiError } from "./api.js?v=20261220-ifblue";
 import {
   describeKind,
   displayName,
@@ -21,9 +21,9 @@ import {
   isUnderRecycle,
   pathParts,
   previewKind,
-} from "./format.js?v=20261220-blue";
-import { $, el, icon, show } from "./dom.js?v=20261220-blue";
-import { openSettingsModal } from "./settings.js?v=20261220-blue";
+} from "./format.js?v=20261220-ifblue";
+import { $, el, icon, show } from "./dom.js?v=20261220-ifblue";
+import { openSettingsModal } from "./settings.js?v=20261220-ifblue";
 import {
   setQuickScope,
   listFavorites,
@@ -32,7 +32,7 @@ import {
   listRecents,
   pushRecent,
   removePath,
-} from "./quick.js?v=20261220-blue";
+} from "./quick.js?v=20261220-ifblue";
 
 const THEME_KEY = "ifd-theme";
 const VIEW_KEY = "ifd-view";
@@ -670,7 +670,7 @@ function applyTheme(mode) {
   const schemeMeta = document.getElementById("meta-color-scheme");
   const colorMeta = document.getElementById("meta-theme-color");
   if (schemeMeta) schemeMeta.setAttribute("content", light ? "light" : "dark");
-  if (colorMeta) colorMeta.setAttribute("content", light ? "#F7F5EF" : "#0E0E0D");
+  if (colorMeta) colorMeta.setAttribute("content", light ? "#f4f5f6" : "#0f1011");
 
   const icon = $("theme-icon");
   if (icon) icon.setAttribute("href", m === "system" ? "#i-monitor" : m === "light" ? "#i-sun" : "#i-moon");
@@ -1270,7 +1270,7 @@ function showBrowser() {
 
 /** First-run setup (admins): its own module, loaded only when needed. */
 function openSetupScreen() {
-  import("./setup.js?v=20261220-blue")
+  import("./setup.js?v=20261220-ifblue")
     .then(({ openSetup }) => openSetup({ toast, onDone: (name) => applyDriveName(name) }))
     .catch(() => toast("Couldn't open setup.", "error"));
 }
@@ -2476,7 +2476,7 @@ function openPreview(item) {
     downloadItems([item]);
     return;
   }
-  import("./viewer.js?v=20261220-blue").then(({ openPreview: openViewer }) => {
+  import("./viewer.js?v=20261220-ifblue").then(({ openPreview: openViewer }) => {
     openViewer(item, {
       siblings: visibleItems().filter((entry) => previewKind(entry)),
       downloadUrl: api.downloadUrl,
@@ -3492,6 +3492,130 @@ function openFinderConnectModal() {
   ]);
 
   openModal(el("div", { class: "modal modal--finder" }, [body]));
+}
+
+const UGD_INSTALL = "curl -fsSL https://raw.githubusercontent.com/neelsatyavolu/ugreen-drive/main/cli/install.sh | sh";
+const UGD_INSTALL_WINDOWS = "irm https://raw.githubusercontent.com/neelsatyavolu/ugreen-drive/main/cli/install.ps1 | iex";
+
+function driveOrigin() {
+  return (state.me?.public_base_url || location.origin).replace(/\/$/, "");
+}
+
+function macAppSection(origin) {
+  const macCmd = `curl -fsSL ${origin}/mac/install.sh | sh`;
+  const copy = el("button", { type: "button", class: "btn btn--primary btn--modal", text: "Copy install command" });
+  copy.addEventListener("click", () => copyText(macCmd, copy));
+  const features = [
+    "Your shares as a folder in Finder, at home and away",
+    "Uploads, status and help in the menu bar",
+    "Signs in with your NAS account",
+  ];
+  return el("section", { class: "mac-app" }, [
+    el("div", { class: "modal__lead" }, [
+      el("div", { class: "modal__badge" }, [icon("#i-hdd", 17)]),
+      el("div", {}, [
+        el("h3", { text: "Ugreen Drive for Mac" }),
+        el("p", { text: "A menu-bar app that keeps your Drive mounted in Finder and reconnects after sleep or a network change." }),
+      ]),
+    ]),
+    el("ul", { class: "mac-app__features" }, features.map((text) => el("li", { text }))),
+    el("div", { class: "mac-app__label", text: "Install — paste in Terminal" }),
+    el("code", { class: "mono cli-sessions__install", text: macCmd }),
+    el("div", { class: "mac-app__actions" }, [
+      copy,
+      el("a", { class: "btn btn--modal", href: MAC_APP_ZIP, rel: "noopener", text: "Download .zip" }),
+    ]),
+    el("p", {
+      class: "modal__hint",
+      text: "macOS 13 or later. Signed and notarized by Apple. Running the command again updates the app.",
+    }),
+  ]);
+}
+
+function openTerminalSignInsModal() {
+  const origin = driveOrigin();
+  const loginCmd = `ugd login --server ${origin}`;
+  const list = el("ul", { class: "cli-sessions" }, [
+    el("li", { class: "cli-sessions__empty", text: "Loading…" }),
+  ]);
+  const when = (seconds) => formatModified(new Date(seconds * 1000).toISOString());
+
+  function row(session) {
+    const revoke = el("button", { type: "button", class: "btn btn--modal", text: "Revoke" });
+    revoke.addEventListener("click", async () => {
+      revoke.disabled = true;
+      try {
+        await api.revokeCliSession(session.id);
+        toast(`Signed out ${session.device}`);
+        await load();
+      } catch (err) {
+        revoke.disabled = false;
+        toast(err.message || "Couldn't revoke that sign-in", "error");
+      }
+    });
+    return el("li", { class: "cli-sessions__row" }, [
+      el("div", { class: "cli-sessions__meta" }, [
+        el("div", { class: "cli-sessions__device", text: session.current ? `${session.device} (this one)` : session.device }),
+        el("div", {
+          class: "cli-sessions__when",
+          text: `Last used: ${when(session.last_used_at)} · Signed in: ${when(session.created_at)}`,
+        }),
+      ]),
+      revoke,
+    ]);
+  }
+
+  async function load() {
+    try {
+      const { sessions } = await api.listCliSessions();
+      list.replaceChildren(
+        ...(sessions.length
+          ? sessions.map(row)
+          : [el("li", { class: "cli-sessions__empty", text: "No Macs or terminals are signed in." })]),
+      );
+    } catch (err) {
+      list.replaceChildren(el("li", { class: "cli-sessions__empty", text: err.message || "Couldn't load sign-ins." }));
+    }
+  }
+
+  const copy = el("button", { type: "button", class: "btn btn--modal", text: "Copy CLI commands" });
+  const installCmd = /Windows/i.test(navigator.userAgent) ? UGD_INSTALL_WINDOWS : UGD_INSTALL;
+  copy.addEventListener("click", () => copyText(`${installCmd}\n${loginCmd}`, copy));
+
+  const body = el("div", { class: "modal__body" }, [
+    macAppSection(origin),
+    el("div", { class: "modal__lead mac-app__divider" }, [
+      el("div", { class: "modal__badge" }, [icon("#i-terminal", 17)]),
+      el("div", {}, [
+        el("h3", { text: "Command line (ugd)" }),
+        el("p", { text: "Browse, upload, download and share from Terminal. Install it, then sign in once:" }),
+      ]),
+    ]),
+    el("span", { class: "cli-sessions__other", text: "macOS / Linux (Terminal)" }),
+    el("code", { class: "mono cli-sessions__install", text: UGD_INSTALL }),
+    el("span", { class: "cli-sessions__other", text: "Windows (PowerShell)" }),
+    el("code", { class: "mono cli-sessions__install", text: UGD_INSTALL_WINDOWS }),
+    el("span", { class: "cli-sessions__other", text: "Then sign in" }),
+    el("code", { class: "mono cli-sessions__install", text: loginCmd }),
+    el("p", { class: "modal__hint" }, [
+      document.createTextNode("AI agents: run "),
+      el("code", { class: "mono", text: "ugd help agents" }),
+      document.createTextNode(" for how to work with this Drive."),
+    ]),
+    el("h4", { class: "finder-sub", text: "Signed-in Macs and terminals" }),
+    el("p", {
+      class: "modal__hint",
+      text: "Where you signed in with the Mac app or ugd login. They can use your files until you revoke them or they go 30 days unused.",
+    }),
+    list,
+    modalFooter([
+      copy,
+      el("button", { type: "button", class: "btn btn--modal", text: "Close", onclick: closeModal }),
+    ]),
+  ]);
+
+  openModal(el("div", { class: "modal modal--mac" }, [body]));
+  load();
 }
 
 const SPEEDTEST_MODES = [
@@ -4671,6 +4795,11 @@ function bindEvents() {
     }),
   );
   $("btn-finder")?.addEventListener("click", () => openFinderConnectModal());
+  $("btn-terminal")?.addEventListener("click", () => openTerminalSignInsModal());
+  // On phones the sidebar is a drawer; close it so the dialog a tool opens is in view.
+  document.querySelector(".sidebar__admin")?.addEventListener("click", (event) => {
+    if (event.target.closest("button")) closeDrawer();
+  });
 
   const searchInput = $("search");
   searchInput.addEventListener("input", (event) => {

@@ -3,7 +3,7 @@
  * Every call throws ApiError on failure so callers can branch on status.
  */
 
-import { newTransfer, usesSecondConnection } from "./bulk.js?v=20261220-blue";
+import { newTransfer, usesSecondConnection } from "./bulk.js?v=20261220-ifblue";
 
 export class ApiError extends Error {
   constructor(message, status) {
@@ -87,6 +87,15 @@ function form(fields) {
   const data = new FormData();
   for (const [key, value] of Object.entries(fields)) data.set(key, value);
   return data;
+}
+
+/** Macs and terminals signed in with the app or `ugd login`. */
+export function listCliSessions() {
+  return request("/api/cli/sessions", { skipShareHeader: true });
+}
+
+export function revokeCliSession(id) {
+  return request(`/api/cli/sessions/${encodeURIComponent(id)}`, { method: "DELETE", skipShareHeader: true });
 }
 
 export function getMe() {

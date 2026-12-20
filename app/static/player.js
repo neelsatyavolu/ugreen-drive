@@ -5,7 +5,7 @@
  * match the Blackletter system (DESIGN.md): accent scrub track, buffered range, hover
  * scrub tooltip, tabular time readout, speed / PiP / fullscreen.
  */
-import { el, icon } from "./dom.js?v=20261220-blue";
+import { el, icon } from "./dom.js?v=20261220-ifblue";
 
 const VOLUME_KEY = "ifd-volume";
 const MUTED_KEY = "ifd-muted";
