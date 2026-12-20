@@ -1,0 +1,296 @@
+<!doctype html>
+<html lang="en" data-type="software" data-radius="sharp" data-buttons="arrow" data-motion>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>ugreen-drive: a web file browser for Ugreen NAS</title>
+<meta name="description" content="Open-source web app that lets everyone in the house sign in with their UGOS account and browse, upload, preview and share the NAS's folders from any browser.">
+<meta property="og:type" content="website">
+<meta property="og:title" content="ugreen-drive: a web file browser for Ugreen NAS">
+<meta property="og:description" content="Browse, upload, preview and share your Ugreen NAS folders from any browser, with your UGOS permissions.">
+<meta property="og:image" content="https://ugreendrive.n3el.dev/share.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<meta name="theme-color" content="#0e0e0d">
+<link rel="canonical" href="https://ugreendrive.n3el.dev/">
+<meta name="site-kind" content="software">
+<meta name="page-type" content="software">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400..500&family=Geist+Mono:wght@400..500&family=Newsreader:opsz,wght@6..72,400..500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/system.css">
+<link rel="stylesheet" href="assets/ui/cards.css">
+<link rel="stylesheet" href="assets/motion/motion.css">
+<link rel="stylesheet" href="assets/backgrounds/backgrounds.css">
+<link rel="stylesheet" href="assets/layout/layout.css">
+<link rel="stylesheet" href="assets/icons/icon.css">
+<!-- Palette and type from ugreen-drive's DESIGN.md ("Drive Ledger"), which outranks the dealt palette:
+     warm off-black and paper, Newsreader for headings, Geist for the interface, Geist Mono for figures;
+     the primary button is the ink fill and blue is kept to links, focus and small marks. -->
+<style>
+:root {
+  --p-bg: #0e0e0d; --p-surface: #141413; --p-ink: #f2f0ea; --p-muted: #8f8d87;
+  --p-accent: #4c8dff; --p-accent-ink: #0e0e0d; --p-action: #f2f0ea; --p-action-ink: #0e0e0d;
+  --p-inv-bg: #f7f5ef; --p-inv-surface: #efece4; --p-inv-ink: #16161a; --p-inv-muted: #5c5a55;
+  --p-inv-accent: #2a63cc; --p-inv-accent-ink: #f7f5ef; --p-inv-action: #16161a; --p-inv-action-ink: #f7f5ef;
+  --font-display: "Newsreader", Georgia, serif;
+  --font-text: "Geist", system-ui, sans-serif;
+  --font-mono: "Geist Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
+  --display-weight: 400;
+  --display-tracking: -0.015em;
+  --display-tracking-xl: -0.025em;
+}
+</style>
+<link rel="stylesheet" href="assets/diagrams/diagram.css">
+<script>document.documentElement.classList.add('m-enter');setTimeout(()=>document.documentElement.classList.add('m-enter-done'),700)</script>
+<script src="assets/backgrounds/backgrounds.js"></script>
+<script>document.documentElement.classList.add('mo-js');setTimeout(()=>document.documentElement.classList.add('mo-safe'),2500)</script>
+<link rel="modulepreload" href="assets/moments/moments.js">
+<link rel="modulepreload" href="assets/moments/lib.js">
+<link rel="modulepreload" href="assets/moments/iris-opens/moment.js">
+<style>
+  /* the client's own mark (DESIGN.md, Wordmark): the drive with two bays, masked so it takes the accent */
+  .drive-mark { display: inline-block; width: 20px; height: 20px; margin-right: 10px; vertical-align: -3px; background: var(--p-accent);
+    -webkit-mask: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'><path fill-rule='evenodd' d='M4 0h12a4 4 0 0 1 4 4v12a4 4 0 0 1-4 4H4a4 4 0 0 1-4-4V4a4 4 0 0 1 4-4zM4 5h12v3.5H4zM4 11.5h12V15H4z'/><circle cx='13.6' cy='6.75' r='0.9'/><circle cx='13.6' cy='13.25' r='0.9'/></svg>") center / contain no-repeat;
+            mask: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'><path fill-rule='evenodd' d='M4 0h12a4 4 0 0 1 4 4v12a4 4 0 0 1-4 4H4a4 4 0 0 1-4-4V4a4 4 0 0 1 4-4zM4 5h12v3.5H4zM4 11.5h12V15H4z'/><circle cx='13.6' cy='6.75' r='0.9'/><circle cx='13.6' cy='13.25' r='0.9'/></svg>") center / contain no-repeat; }
+  .ground-inverse .drive-mark { background: var(--p-inv-accent); }
+  /* collage pieces are crops of real screenshots of the app */
+  .ly-collage .ly-piece { border: 1px solid rgba(242, 240, 234, .14); }
+  /* the app window: a real screenshot of the drive at 1360x820 */
+  .shot { display: block; width: 100%; height: auto; border: 1px solid rgba(242, 240, 234, .14); border-radius: var(--r-lg); }
+  #drive .shot-frame { margin-top: var(--s-7); flex: 1 1 auto; min-height: 0; overflow: hidden; border-radius: var(--r-lg); position: relative; }
+  #drive .shot-frame img { width: 100%; height: 100%; object-fit: cover; object-position: 0 0; border: 1px solid rgba(242, 240, 234, .14); border-radius: var(--r-lg); }
+  /* Drive Ledger is flat: panels take the dark surface, not the kit's lit sand ground */
+  body .panel:not([data-fx]):not(.panel--device) { background: #141413 !important; background-image: none !important; border: 1px solid rgba(242, 240, 234, .1); }
+  .panel::before, .panel::after { display: none; }
+  #features .panel { --p-h: 300px; }
+  #remote .panel { --p-h: 680px; }
+  #setup .panel { position: relative; overflow: hidden; }
+  #faq .grid.fill > .faq-shot { min-height: 600px; }
+  @media (max-width: 639px) { #remote .panel { --p-h: 420px; } }
+  @media (max-width: 1023px) { #faq .grid.fill > .faq-shot { min-height: 0; height: 360px; } }
+  #remote .facts { margin-top: var(--s-7); display: grid; gap: var(--s-5); }
+  #remote .facts div { border-top: 1px solid rgba(242, 240, 234, .14); padding-top: var(--s-4); }
+  #remote .facts dt { font: 500 13px var(--font-mono); color: var(--p-muted); }
+  #remote .facts dd { margin: 4px 0 0; font-size: 16px; line-height: 1.5; }
+  #faq .faq-shot { position: relative; overflow: hidden; border-radius: var(--r-lg); border: 1px solid rgba(242, 240, 234, .14); }
+  #faq .faq-shot img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 0 0; }
+  #features .panel img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  #setup .panel { --p-h: 320px; }
+  .code-card { margin: 0; padding: 24px; font: 400 13px/1.7 var(--font-mono); color: var(--p-ink); white-space: pre; overflow: hidden; height: 100%; }
+  .code-card .k { color: #8f8d87; }
+  .code-card .v { color: #4c8dff; }
+  @media (max-width: 639px) { #features .card > .panel { --p-h: 150px; min-height: 150px; height: 150px; } #setup .panel { --p-h: 180px; } }
+  @media (min-width: 640px) and (max-width: 1023px) { #setup { --h: 2 } #remote .panel { --p-h: 720px; } }
+  @media (min-width: 1024px) and (max-width: 1279px) { #setup .panel { --p-h: 240px; } }
+</style>
+</head>
+<body>
+<!-- type: software (an open-source web app for Ugreen NAS owners)
+     deal: hero triptych, nav centre, close type, footer columns, rhythm surface-pairs, buttons arrow, mark: the client's own drive mark (it has one), grounds none
+     palette and type: the client's DESIGN.md (Drive Ledger) in place of the dealt devtool palette and pairing
+     effect: none; Drive Ledger is flat (no gradients, grain or glow), so the dealt grain-gradient is left out
+     moments: iris-opens on #remote (its own surface ground) -->
+
+<header class="nav nav--centre">
+  <div class="wrap nav__bar">
+    <a class="skip-link" href="#top">Skip to content</a>
+    <a class="nav__logo" href="#top"><span class="drive-mark" aria-hidden="true"></span>ugreen-drive</a>
+    <nav class="nav__links" aria-label="Main">
+      <div class="nav__item"><a class="nav__link" href="#drive">Drive</a></div>
+      <div class="nav__item"><a class="nav__link" href="#features">Features</a></div>
+      <div class="nav__item"><a class="nav__link" href="#remote">Remote</a></div>
+      <div class="nav__item"><a class="nav__link" href="#setup">Setup</a></div>
+      <div class="nav__item"><a class="nav__link" href="#faq">Questions</a></div>
+    </nav>
+    <div class="nav__actions">
+      <a class="btn btn--primary" href="https://github.com/neelsatyavolu/ugreen-drive/blob/main/docker-compose.yml">Get the compose file</a>
+    </div>
+    <button class="nav__toggle" type="button" aria-expanded="false" aria-label="Menu">
+      <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path d="M2 5h14M2 13h14" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+    </button>
+  </div>
+</header>
+
+<main id="top">
+  <section class="hero hero--triptych" data-enter aria-labelledby="hero-h">
+    <div class="wrap"><div class="hero-text grid hero__grid">
+      <div class="span-3">
+        <h1 id="hero-h">Web file browser for Ugreen NAS</h1>
+        <p class="hero__lead">Everyone signs in with their own UGOS account and gets the NAS's folders in any browser. Free, open source, set up in about 10 minutes.</p>
+      </div>
+      <div class="ly-collage span-6 start-4" role="img" aria-label="ugreen-drive's file list, photo viewer and share dialog">
+        <div class="ly-collage__set is-on">
+          <div class="ly-piece" style="left: 4%; top: 4%; width: 92%; height: 54%"><img width="2720" height="1640" src="img/shot-dark-list.jpg" alt="" style="object-position: 0% 0%" fetchpriority="high"></div>
+          <div class="ly-piece" style="left: 30%; top: 62%; width: 66%; height: 34%"><img width="2720" height="1640" src="img/shot-dark-viewer.jpg" alt="" style="object-position: 50% 40%"></div>
+          <div class="ly-piece" style="left: 4%; top: 62%; width: 22%; height: 34%"><img width="2720" height="1640" src="img/shot-dark-list.jpg" alt="" style="object-position: 0% 36%"></div>
+        </div>
+        <div class="ly-collage__set" aria-hidden="true">
+          <div class="ly-piece" style="left: 4%; top: 4%; width: 92%; height: 52%"><img width="2720" height="1640" src="img/shot-dark-viewer.jpg" alt="" style="object-position: 50% 30%"></div>
+          <div class="ly-piece" style="left: 4%; top: 62%; width: 52%; height: 34%"><img width="2720" height="1640" src="img/shot-light-share.jpg" alt="" style="object-position: 55% 45%"></div>
+          <div class="ly-piece" style="left: 60%; top: 62%; width: 36%; height: 34%"><img width="2720" height="1640" src="img/shot-light-list.jpg" alt="" style="object-position: 0% 70%"></div>
+        </div>
+        <div class="ly-collage__set" aria-hidden="true">
+          <div class="ly-piece" style="left: 4%; top: 4%; width: 60%; height: 92%"><img width="2720" height="1640" src="img/shot-light-list.jpg" alt="" style="object-position: 30% 0%"></div>
+          <div class="ly-piece" style="left: 68%; top: 4%; width: 28%; height: 44%"><img width="2720" height="1640" src="img/shot-dark-list.jpg" alt="" style="object-position: 0% 100%"></div>
+          <div class="ly-piece" style="left: 68%; top: 52%; width: 28%; height: 44%"><img width="2720" height="1640" src="img/shot-dark-viewer.jpg" alt="" style="object-position: 100% 0%"></div>
+        </div>
+      </div>
+      <div class="span-3 start-10 hero__cta"><a class="btn btn--primary" href="https://github.com/neelsatyavolu/ugreen-drive/blob/main/docker-compose.yml">Get the compose file<svg class="m-arrow" viewBox="0 0 12 12" aria-hidden="true"><path class="m-arrow__stem" d="M1 6h8"/><path class="m-arrow__head" d="M4.5 2.5 8 6l-3.5 3.5"/></svg></a></div>
+    </div></div>
+  </section>
+
+  <section class="section" id="drive" aria-labelledby="drive-h">
+    <div class="wrap">
+      <div class="grid grid--top">
+        <h2 id="drive-h" class="span-5">The drive’s file list, in one browser tab</h2>
+        <p class="span-6 start-7 t-lead">Folders on the left, files on the right, sizes and dates in columns. Every file operation runs as the NAS user who signed in, so UGOS permissions stay in charge.</p>
+      </div>
+      <div class="shot-frame fill"><img src="img/shot-dark-list.jpg" alt="ugreen-drive showing the Europe trip folder: a folder tree on the left and a list of photos with their sizes and dates" loading="lazy" width="2720" height="1640"></div>
+    </div>
+  </section>
+
+  <section class="section g2" id="features" aria-labelledby="features-h">
+    <div class="wrap">
+      <div class="group">
+        <div class="section-head">
+          <h2 id="features-h">Features of the drive. <span class="muted">The jobs you open UGOS for, in a faster page.</span></h2>
+        </div>
+        <div class="grid">
+          <article class="card card--row card--open span-6">
+            <h3>Viewer for photos, video and PDFs</h3>
+            <p>Open a 25 MB photo full size, scrub a video, read a PDF or a Markdown note without downloading it.</p>
+            <div class="panel"><img width="2720" height="1640" src="img/shot-dark-viewer.jpg" alt="A photo of Interlaken open full size in the viewer" loading="lazy" style="object-position: 50% 45%"></div>
+          </article>
+          <article class="card card--row card--open span-6">
+            <h3>Share links that expire</h3>
+            <p>Anyone with the link can view and download, no account needed. Links expire after 1 to 30 days.</p>
+            <div class="panel"><img width="2720" height="1640" src="img/shot-light-share.jpg" alt="The Share file dialog with expiry choices of 1, 7, 14 and 30 days" loading="lazy" style="object-position: 50% 48%"></div>
+          </article>
+        </div>
+      </div>
+      <div class="grid">
+        <article class="card card--row card--open span-6">
+          <h3>Resumable folder uploads</h3>
+          <p>Uploads go in chunks, in parallel, and resume after a drop. A merge skips the files that haven't changed.</p>
+          <div class="panel"><img width="2720" height="1640" src="img/shot-dark-upload.jpg" alt="The upload panel sending three 300 MB files, with speed and time left for each" loading="lazy" style="object-position: 100% 100%"></div>
+        </article>
+        <article class="card card--row card--open span-6">
+          <h3>Sign-in with your UGOS account</h3>
+          <p>Use your NAS username, password and two-factor code. Google sign-in and emailed codes are optional.</p>
+          <div class="panel"><img width="2720" height="1640" src="img/shot-dark-signin.jpg" alt="The sign-in form asking for a NAS username and password" loading="lazy" style="object-position: 100% 50%"></div>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <section class="section ground-surface" id="remote" data-moment="iris-opens" data-moment-opts='{"from": "base"}' aria-labelledby="remote-h">
+    <div class="wrap">
+      <div class="grid grid--top">
+        <div class="span-5">
+          <h2 id="remote-h">Remote access, at home and away</h2>
+          <p class="t-lead">At home the browser talks to the NAS directly, so big copies skip the internet. Away, the drive runs a Cloudflare Tunnel for you, with no router ports to open.</p>
+          <dl class="facts">
+            <div><dt>At home</dt><dd>Switches to the NAS's own address by itself.</dd></div>
+            <div><dt>Away</dt><dd>Paste Cloudflare's install command in setup. The drive keeps only the token.</dd></div>
+            <div><dt>Cost</dt><dd>Cloudflare's free plan is enough.</dd></div>
+          </dl>
+        </div>
+        <div class="span-6 start-7" style="align-self: stretch">
+          <div class="panel"><div class="dg" data-diagram='{"layout":"free","alt":"A browser at home reaches the NAS directly; a browser away reaches it through a Cloudflare Tunnel.","nodes":[{"id":"home","label":"At home","icon":"ui:house","meta":"LAN","at":[0.18,0.28],"atCompact":[0.27,0.14]},{"id":"away","label":"Away","icon":"ui:laptop","meta":"phone, laptop","at":[0.18,0.72],"atCompact":[0.73,0.14]},{"id":"tunnel","label":"Cloudflare Tunnel","icon":"ui:cloud","at":[0.5,0.72],"atCompact":[0.73,0.46]},{"id":"nas","label":"Ugreen NAS","icon":"ui:hard-drive","meta":":8790","done":true,"at":[0.82,0.5],"atCompact":[0.5,0.8]}],"edges":[{"from":"home","to":"nas","curve":"elbow"},{"from":"away","to":"tunnel"},{"from":"tunnel","to":"nas","curve":"elbow"}]}'></div></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="section" id="setup" style="--hm: 2" aria-labelledby="setup-h">
+    <div class="wrap">
+      <div class="section-head">
+        <h2 id="setup-h">Setup in 3 steps</h2>
+        <p>You need a Ugreen NAS on UGOS Pro and an admin account on it. After step 3, everything happens in the browser.</p>
+      </div>
+      <div class="grid">
+        <article class="card card--row card--open span-4">
+          <span class="step-num">1</span>
+          <h3>Docker from App Center</h3>
+          <p>In UGOS, open App Center and install Docker.</p>
+          <div class="panel"><pre class="code-card" aria-label="UGOS App Center: Docker"><span class="k">UGOS</span>  App Center
+<span class="k">search</span> Docker
+<span class="v">Install</span></pre></div>
+        </article>
+        <article class="card card--row card--open span-4">
+          <span class="step-num">2</span>
+          <h3>The compose file in a project</h3>
+          <p>Docker, Project, Create: paste the file and deploy.</p>
+          <div class="panel"><pre class="code-card" aria-label="The start of docker-compose.yml"><span class="k">services:</span>
+  <span class="k">drive:</span>
+    <span class="k">image:</span> <span class="v">ghcr.io/neelsatyavolu/
+      ugreen-drive:latest</span>
+    <span class="k">ports:</span> [<span class="v">"8790:8790"</span>]
+    <span class="k">volumes:</span>
+      - /volume1:/data/volume1</pre></div>
+        </article>
+        <article class="card card--row card--open span-4">
+          <span class="step-num">3</span>
+          <h3>Sign-in and the drive’s name</h3>
+          <p>Open port 8790 on the NAS's address, sign in and answer three questions.</p>
+          <div class="panel"><img width="1440" height="900" src="img/shot-light-setup.jpg" alt="The setup page asking what the drive should be called" loading="lazy" style="position:absolute;top:-4%;left:-20%;width:190%;max-width:none;height:auto"></div>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <section class="section" id="faq" style="--hm: 2" aria-labelledby="faq-h">
+    <div class="wrap">
+      <div class="section-head"><h2 id="faq-h">Questions about the drive</h2></div>
+      <div class="grid grid--top fill">
+        <div class="faq span-6">
+        <div class="faq__item"><h3>Does it replace UGOS?</h3><p>No. UGOS still runs the NAS. The drive is a faster page for files, and it checks every sign-in against UGOS.</p></div>
+        <div class="faq__item"><h3>Is there a Mac app?</h3><p>Yes. A menu-bar app mounts the drive in Finder at home and away, and can back up a Mac folder every hour.</p></div>
+        <div class="faq__item"><h3>Where do deleted files go?</h3><p>Into the shared folder's own Recycle Bin, so UGOS can still restore them.</p></div>
+        <div class="faq__item"><h3>What does it cost?</h3><p>Nothing. It's MIT licensed, and remote access uses Cloudflare's free plan.</p></div>
+      </div>
+        <div class="faq-shot span-6 start-7"><img width="2720" height="1640" src="img/shot-light-list.jpg" alt="ugreen-drive in the light theme, showing the Europe trip folder" loading="lazy"></div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer class="footer closing" id="contact" aria-labelledby="close-h">
+  <div class="wrap">
+    <div class="closing__cta close--type">
+      <div class="section-head">
+        <h2 id="close-h">ugreen-drive for your Ugreen NAS</h2>
+        <p>One compose file, about ten minutes, no ports to open.</p>
+      </div>
+      <a class="btn btn--primary btn--xl btn--wide" href="https://github.com/neelsatyavolu/ugreen-drive/blob/main/docker-compose.yml">Get the compose file<svg class="m-arrow" viewBox="0 0 12 12" aria-hidden="true"><path class="m-arrow__stem" d="M1 6h8"/><path class="m-arrow__head" d="M4.5 2.5 8 6l-3.5 3.5"/></svg></a>
+    </div>
+    <div class="closing__links">
+      <div class="grid">
+        <div class="span-4 stack-4">
+          <a class="nav__logo" href="#top"><span class="drive-mark" aria-hidden="true"></span>ugreen-drive</a>
+          <p class="footer__lede">An open-source web file browser for Ugreen NAS, forked from InFocus Drive.</p>
+        </div>
+        <div class="span-2 footer__col"><h3>Drive</h3><ul><li><a href="#drive">Files</a></li><li><a href="#features">Features</a></li></ul></div>
+        <div class="span-2 footer__col"><h3>Setup</h3><ul><li><a href="#setup">Steps</a></li><li><a href="#remote">Remote access</a></li></ul></div>
+        <div class="span-2 footer__col"><h3>Code</h3><ul><li><a href="https://github.com/neelsatyavolu/ugreen-drive">Repository</a></li><li><a href="https://github.com/neelsatyavolu/ugreen-drive/releases">Releases</a></li></ul></div>
+        <div class="span-2 footer__col"><h3>Help</h3><ul><li><a href="#faq">Questions</a></li><li><a href="https://github.com/neelsatyavolu/ugreen-drive/issues">Report an issue</a></li></ul></div>
+      </div>
+      <div class="footer__legal">
+        <span>&copy; 2026 Neel Satyavolu &nbsp; MIT licensed &nbsp; Not affiliated with Ugreen</span>
+        <div class="socials"></div>
+      </div>
+    </div>
+  </div>
+</footer>
+
+<nav class="actionbar" aria-label="Quick actions">
+  <a class="btn btn--primary" href="https://github.com/neelsatyavolu/ugreen-drive/blob/main/docker-compose.yml">Get the compose file</a>
+</nav>
+
+<script type="module" src="assets/system.js"></script>
+<script type="module" src="assets/motion/motion.js"></script>
+<script type="module" src="assets/layout/layout.js"></script>
+<script type="module" src="assets/diagrams/mount.js"></script>
+</body>
+</html>
