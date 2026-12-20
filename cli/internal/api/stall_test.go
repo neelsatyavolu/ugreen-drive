@@ -68,8 +68,11 @@ func TestChunkUploadRetriesAStalledPiece(t *testing.T) {
 	if _, err := c.UploadFile(ctx, "", "big.bin", f, UploadOptions{}); err != nil {
 		t.Fatalf("upload: %v", err)
 	}
-	if tries["3"] != 2 {
-		t.Fatalf("stalled piece sent %d times, want 2", tries["3"])
+	mu.Lock()
+	sent := tries["3"]
+	mu.Unlock()
+	if sent != 2 {
+		t.Fatalf("stalled piece sent %d times, want 2", sent)
 	}
 	if took := time.Since(start); took > 5*time.Second {
 		t.Fatalf("took %s; the stall should be noticed after StallTimeout", took)
