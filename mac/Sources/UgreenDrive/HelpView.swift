@@ -135,7 +135,7 @@ private struct NumberedStep: View {
                 .font(.mono(11, .medium))
                 .foregroundStyle(Brand.onBrand)
                 .frame(width: 20, height: 20)
-                .background(Brand.fill, in: Brand.control)
+                .background(Brand.fill, in: Brand.chip)
                 .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 4 }
             Text(text).font(.sans(12.5)).fixedSize(horizontal: false, vertical: true)
         }
@@ -198,6 +198,6 @@ private struct FAQItem: View {
             }
         }
         .background(Brand.card, in: Brand.panel)
-        .overlay(Brand.panel.strokeBorder(Brand.border))
+        .overlay(Brand.panel.strokeBorder(Brand.borderStrong))
     }
 }

@@ -77,8 +77,18 @@ enum Tone: Equatable {
         }
     }
 
-    /// Icon wells stay neutral: state shows in the icon's color, never the surface.
-    var tint: Color { Brand.secondary }
+    /// Icon wells: a blue wash when all is well, otherwise neutral; a problem
+    /// shows in the icon's color, never the surface.
+    var tint: Color { self == .ok ? Brand.accentTint : Brand.secondary }
+
+    /// The hero icon: blue when connected (the brand, not a status dot).
+    var iconColor: Color {
+        switch self {
+        case .ok: return Brand.accent
+        case .problem: return Brand.danger
+        case .busy, .idle: return Brand.muted
+        }
+    }
 }
 
 extension DriveController {
@@ -110,7 +120,7 @@ struct HeroCard: View {
                     } else {
                         Image(systemName: symbol)
                             .font(.system(size: 17, weight: .medium))
-                            .foregroundStyle(tone == .idle ? Brand.muted : tone.color)
+                            .foregroundStyle(tone.iconColor)
                     }
                 }
                 .frame(width: 40, height: 40)
@@ -129,7 +139,7 @@ struct HeroCard: View {
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Brand.card, in: Brand.panel)
-        .overlay(Brand.panel.strokeBorder(Brand.border))
+        .overlay(Brand.panel.strokeBorder(Brand.borderStrong))
     }
 
     private var tone: Tone { drive.summary.1 }
@@ -211,7 +221,7 @@ struct Banner: View {
         }
         .padding(12)
         .background(Brand.card, in: Brand.panel)
-        .overlay(Brand.panel.strokeBorder(Brand.border))
+        .overlay(Brand.panel.strokeBorder(Brand.borderStrong))
     }
 }
 
@@ -262,7 +272,7 @@ private struct StepMarkers: View {
                         .font(.mono(10, .medium))
                         .foregroundStyle(index == current ? Brand.onBrand : Brand.muted)
                         .frame(width: 18, height: 18)
-                        .background(index == current ? Brand.fill : Brand.secondary, in: Brand.control)
+                        .background(index == current ? Brand.fill : Brand.secondary, in: Brand.chip)
                     Text(step)
                         .font(.sans(11, index == current ? .medium : .regular))
                         .lineLimit(1)

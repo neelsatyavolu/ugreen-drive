@@ -305,6 +305,7 @@ struct UpdateButton: View {
                         ProgressView().controlSize(.mini)
                     } else {
                         Image(systemName: "arrow.down.circle.fill").font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(Brand.accent)
                     }
                     Text(label).font(.sans(12, .medium))
                 }
@@ -312,7 +313,8 @@ struct UpdateButton: View {
                 .foregroundStyle(Brand.foreground)
                 .padding(.horizontal, 8)
                 .frame(height: 24)
-                .overlay(Brand.control.strokeBorder(Brand.borderStrong))
+                .background(Brand.secondary, in: Brand.chip)
+                .overlay(Brand.chip.strokeBorder(Brand.borderStrong))
             }
             .buttonStyle(.plain)
             .fixedSize()

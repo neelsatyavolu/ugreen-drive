@@ -274,13 +274,17 @@ private struct TransferRow: View {
                 Spacer(minLength: 6)
                 Text(stateText).font(.mono(12)).foregroundStyle(tint)
             }
-            GeometryReader { proxy in
-                ZStack(alignment: .leading) {
-                    Rectangle().fill(Brand.secondary)
-                    Rectangle().fill(barColor).frame(width: proxy.size.width * transfer.fraction)
+            // Only while it runs: a finished row's check and label say enough, and a
+            // full bar there would stack a colored rule on the row's hairline.
+            if transfer.state == .active {
+                GeometryReader { proxy in
+                    ZStack(alignment: .leading) {
+                        Rectangle().fill(Brand.secondary)
+                        Rectangle().fill(Brand.fill).frame(width: proxy.size.width * transfer.fraction)
+                    }
                 }
+                .frame(height: 3)
             }
-            .frame(height: 3)
             Text(detail)
                 .font(transfer.state == .failed ? .sans(11) : .mono(11))
                 .foregroundStyle(transfer.state == .failed ? Brand.danger : Brand.muted)
@@ -301,14 +305,6 @@ private struct TransferRow: View {
     private var tint: Color {
         switch transfer.state {
         case .active: return Brand.foreground
-        case .done: return Brand.ok
-        case .failed: return Brand.danger
-        }
-    }
-
-    private var barColor: Color {
-        switch transfer.state {
-        case .active: return Brand.fill
         case .done: return Brand.ok
         case .failed: return Brand.danger
         }

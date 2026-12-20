@@ -1,21 +1,24 @@
 import AppKit
 import SwiftUI
 
-/// Ledger (DESIGN.md, the same tokens as the Drive web app): warm off-black
-/// canvas or warm paper, four text steps, blue as the only color (links,
-/// focus, selection), ok/danger/warn for state only.
-/// Newsreader for what people read (headlines), Geist for controls and UI
-/// copy, Geist Mono for every number, path and label (sentence case, never
-/// tracked caps). Flat: hairlines and luminance steps, 4px controls, 6px
-/// panels, rules over boxes.
+/// Drive Blue (DESIGN.md, the same tokens as the Drive web app): warm off-black
+/// canvas or warm paper, four text steps, one blue: filled for the one primary
+/// action and progress, light for links, icons and focus. ok/danger/warn are
+/// for state only. Newsreader for what people read (wordmark, headlines),
+/// Geist for controls and UI copy, Geist Mono for every number and path, and
+/// for section labels in tracked caps. Flat: hairlines and luminance steps,
+/// 6px buttons, inputs and panels, 4px chips; one rule per edge.
 enum Brand {
-    /// Buttons, inputs, rows and chips.
-    static let radius: CGFloat = 4
+    /// Buttons, inputs and rows.
+    static let radius: CGFloat = 6
+    /// Chips and small icon buttons.
+    static let chipRadius: CGFloat = 4
     /// Panels and wells.
     static let panelRadius: CGFloat = 6
 
     static var control: RoundedRectangle { RoundedRectangle(cornerRadius: radius, style: .continuous) }
     static var panel: RoundedRectangle { RoundedRectangle(cornerRadius: panelRadius, style: .continuous) }
+    static var chip: RoundedRectangle { RoundedRectangle(cornerRadius: chipRadius, style: .continuous) }
 
     // Surfaces
     static let background = Color.dynamic(dark: .hex(0x0E0E0D), light: .hex(0xF7F5EF))
@@ -35,12 +38,13 @@ enum Brand {
     /// Input and switch borders (3:1 against the surface).
     static let field = Color.dynamic(dark: .hex(0xF2F0EA, alpha: 0.42), light: .hex(0x16161A, alpha: 0.50))
 
-    // The primary button: ink fill, canvas text.
-    static let fill = Color.dynamic(dark: .hex(0xF2F0EA), light: .hex(0x16161A))
-    static let fillHover = Color.dynamic(dark: .hex(0xE4E1D9), light: .hex(0x2A2A2F))
-    static let onBrand = Color.dynamic(dark: .hex(0x0E0E0D), light: .hex(0xF7F5EF))
+    // Blue fill: the primary button, progress and the current choice.
+    static let fill = Color.dynamic(dark: .hex(0x2A63CC), light: .hex(0x2A63CC))
+    static let fillHover = Color.dynamic(dark: .hex(0x2457B8), light: .hex(0x1F4FA8))
+    /// Text on the blue fill (4.9:1 dark, 5.6:1 light).
+    static let onBrand = Color.dynamic(dark: .hex(0xF2F0EA), light: .hex(0xFFFFFF))
 
-    // Blue, the only color
+    // Light blue: links, icons, focus
     static let accent = Color.dynamic(dark: .hex(0x4C8DFF), light: .hex(0x2A63CC))
     static let accentTint = Color.dynamic(dark: .hex(0x4C8DFF, alpha: 0.10), light: .hex(0x2A63CC, alpha: 0.09))
 
@@ -99,9 +103,8 @@ extension NSColor {
     }
 }
 
-/// The one primary action: ink fill, canvas text, 4px corners.
-/// Disabled: stone text on the hover surface with a hairline (no opacity
-/// fade; stone on the ink fill would be invisible).
+/// The one primary action: blue fill, light text, 6px corners.
+/// Disabled: stone text on the raised-2 surface with a hairline (no opacity fade).
 struct PrimaryButtonStyle: ButtonStyle {
     @Environment(\.isEnabled) private var isEnabled
 
@@ -121,7 +124,7 @@ struct PrimaryButtonStyle: ButtonStyle {
     }
 }
 
-/// Ghost button: transparent, strong hairline, ink text; fills on press.
+/// Secondary button: raised-2 fill, strong hairline, ink text; darkens on press.
 struct SecondaryButtonStyle: ButtonStyle {
     var tint: Color = Brand.foreground
     @Environment(\.isEnabled) private var isEnabled
@@ -131,7 +134,7 @@ struct SecondaryButtonStyle: ButtonStyle {
             .font(.sans(13, .medium))
             .foregroundStyle(isEnabled ? tint : Brand.stone)
             .frame(maxWidth: .infinity, minHeight: 32)
-            .background(configuration.isPressed ? Brand.secondary : Color.clear, in: Brand.control)
+            .background(configuration.isPressed ? Brand.borderStrong : Brand.secondary, in: Brand.control)
             .overlay(Brand.control.strokeBorder(isEnabled ? Brand.borderStrong : Brand.border))
             .contentShape(Brand.control)
     }
@@ -149,14 +152,15 @@ struct LinkButtonStyle: ButtonStyle {
     }
 }
 
-/// A section's label: Geist Mono in sentence case, ink (never tracked caps).
+/// A section's label: Geist Mono 500, 11pt, uppercase, +0.08em, secondary text.
 struct SectionLabel: View {
     let text: String
 
     var body: some View {
-        Text(text)
-            .font(.mono(12))
-            .foregroundStyle(Brand.foreground)
+        Text(text.uppercased())
+            .font(.mono(11, .medium))
+            .tracking(0.88)
+            .foregroundStyle(Brand.muted)
     }
 }
 
