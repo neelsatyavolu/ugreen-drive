@@ -80,6 +80,18 @@ func cmdGet(ctx context.Context, r *runner, args []string) error {
 		}
 	}
 	wait() // one long request: learn the route first
+	if !entry.IsDir && local != "-" && entry.Size >= pgetMinSize {
+		written, err := saveParallel(ctx, client, remote, entry.Size, local, *force)
+		if !errors.Is(err, errRangesUnsupported) {
+			if err != nil {
+				return err
+			}
+			return r.emit(map[string]any{"path": remote, "local": local, "bytes": written}, func(w io.Writer) {
+				fmt.Fprintf(w, "Saved %s (%s)\n", local, formatSize(written))
+			})
+		}
+		// The Drive ignored the range: fall back to one stream.
+	}
 	var body io.ReadCloser
 	if entry.IsDir {
 		body, err = client.DownloadZip(ctx, remote)
@@ -105,6 +117,14 @@ func cmdGet(ctx context.Context, r *runner, args []string) error {
 
 // writeLocal streams body to a temp file then renames it into place.
 func writeLocal(local string, body io.Reader, force bool) (int64, error) {
+	return saveLocal(local, force, func(tmp *os.File) (int64, error) {
+		return io.Copy(tmp, body)
+	})
+}
+
+// saveLocal fills a temp file next to local, then moves it into place. Without
+// force it never overwrites: local must not exist before or after the fill.
+func saveLocal(local string, force bool, fill func(tmp *os.File) (int64, error)) (int64, error) {
 	if _, err := os.Lstat(local); err == nil && !force {
 		return 0, exitError{ExitConflict, fmt.Sprintf("%s already exists (use --force to overwrite)", local)}
 	}
@@ -113,7 +133,7 @@ func writeLocal(local string, body io.Reader, force bool) (int64, error) {
 		return 0, err
 	}
 	defer os.Remove(tmp.Name())
-	written, err := io.Copy(tmp, body)
+	written, err := fill(tmp)
 	if closeErr := tmp.Close(); err == nil {
 		err = closeErr
 	}
