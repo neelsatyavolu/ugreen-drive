@@ -205,3 +205,45 @@ def test_cleanup_removes_an_old_folder_without_meta(staging, monkeypatch):
     monkeypatch.setattr(chunk_upload, "_now", lambda: 10 ** 12)
     assert chunk_upload.cleanup_expired() == 1
     assert not stale.exists()
+
+
+def test_session_folder_reads_run_as_root(staging, monkeypatch):
+    """The staging folder is root-only, and as_user() changes the euid for the whole
+    process. A read made while another thread writes as a user failed with EACCES:
+    HTTP 500 on upload/init, or a live session reported "not found". Every read of the
+    folder must hold as_root."""
+    from contextlib import contextmanager
+
+    session = chunk_upload.create_session(
+        username="st10001", uid=1067, gid=10, share="~st10001",
+        rel_dir="EGLLFACT", filename="big.rar", size=64 * 1024 * 1024,
+        chunk_size=32 * 1024 * 1024,
+    )
+    upload_id = session["upload_id"]
+    depth = {"root": 0}
+    real_is_file, real_is_dir, real_iterdir = Path.is_file, Path.is_dir, Path.iterdir
+
+    @contextmanager
+    def fake_as_root():
+        depth["root"] += 1
+        try:
+            yield
+        finally:
+            depth["root"] -= 1
+
+    def guarded(real):
+        def check(self, *a, **k):
+            if str(self).startswith(str(staging)):
+                assert depth["root"] > 0, f"{real.__name__} on {self} outside as_root"
+            return real(self, *a, **k)
+        return check
+
+    monkeypatch.setattr(chunk_upload, "as_root", fake_as_root)
+    monkeypatch.setattr(Path, "is_file", guarded(real_is_file))
+    monkeypatch.setattr(Path, "is_dir", guarded(real_is_dir))
+    monkeypatch.setattr(Path, "iterdir", guarded(real_iterdir))
+    chunk_upload._sessions.clear()  # force a disk read, as in another worker process
+
+    assert chunk_upload.peek_session(upload_id)["name"] == "big.rar"
+    assert chunk_upload.received_indices(upload_id) == []
+    assert chunk_upload.cleanup_expired() == 0

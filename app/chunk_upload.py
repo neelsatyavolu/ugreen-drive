@@ -59,7 +59,8 @@ def _safe_filename(name: str) -> str:
     return name
 
 
-def _load_meta_from_disk(upload_id: str) -> dict[str, Any] | None:
+def _read_meta(upload_id: str) -> dict[str, Any] | None:
+    """meta.json for a session. Caller must already be root (see as_root)."""
     path = _meta_path(upload_id)
     if not path.is_file():
         return None
@@ -72,39 +73,55 @@ def _load_meta_from_disk(upload_id: str) -> dict[str, Any] | None:
         return None
 
 
+def _load_meta_from_disk(upload_id: str) -> dict[str, Any] | None:
+    # SESSION_ROOT is root-only. Without as_root, a thread that is writing a file
+    # as the user (as_user changes the euid for the whole process) makes this read
+    # fail, and the session looks gone: "not found" on a live upload.
+    with as_root():
+        return _read_meta(upload_id)
+
+
 def cleanup_expired() -> int:
     """Remove sessions older than TTL. Returns number removed."""
-    removed = 0
     now = _now()
+    expired: list[tuple[str, dict[str, Any] | None]] = []
+    live: set[str] = set()
     with _lock:
-        # Disk first (covers process restarts)
-        if SESSION_ROOT.is_dir():
-            for child in list(SESSION_ROOT.iterdir()):
-                if not child.is_dir():
-                    continue
-                meta = _load_meta_from_disk(child.name)
-                if meta:
-                    created = float(meta.get("created", 0))
-                    ttl = SESSION_TTL_SEC
-                else:
-                    # create_session makes the folder before writing meta.json; a folder
-                    # without one is only abandoned once it is old.
-                    try:
-                        created = child.stat().st_mtime
-                    except OSError:
+        # Disk first (covers process restarts). The scan runs as root: SESSION_ROOT
+        # is root-only, and another thread may have the euid set to a user.
+        with as_root():
+            if SESSION_ROOT.is_dir():
+                for child in list(SESSION_ROOT.iterdir()):
+                    if not child.is_dir():
                         continue
-                    ttl = ORPHAN_GRACE_SEC
-                if now - created > ttl:
+                    live.add(child.name)
+                    meta = _read_meta(child.name)
                     if meta:
-                        _remove_partial(meta)
-                    shutil.rmtree(child, ignore_errors=True)
-                    _sessions.pop(child.name, None)
-                    removed += 1
+                        created = float(meta.get("created", 0))
+                        ttl = SESSION_TTL_SEC
+                    else:
+                        # create_session makes the folder before writing meta.json; a
+                        # folder without one is only abandoned once it is old.
+                        try:
+                            created = child.stat().st_mtime
+                        except OSError:
+                            continue
+                        ttl = ORPHAN_GRACE_SEC
+                    if now - created > ttl:
+                        expired.append((child.name, meta))
         # Drop stale in-memory entries whose dirs are gone
         for uid in list(_sessions.keys()):
-            if not _session_dir(uid).is_dir():
+            if uid not in live:
                 _sessions.pop(uid, None)
-    return removed
+        for name, _meta in expired:
+            _sessions.pop(name, None)
+    # Outside the credential lock: _remove_partial switches to the user itself.
+    for name, meta in expired:
+        if meta:
+            _remove_partial(meta)
+        with as_root():
+            shutil.rmtree(_session_dir(name), ignore_errors=True)
+    return len(expired)
 
 
 def package_upload_max_bytes(rel_dir: str, default: int = MAX_UPLOAD_BYTES) -> int:
@@ -217,13 +234,14 @@ def get_session(upload_id: str, *, username: str, uid: int) -> dict[str, Any]:
 
 def received_indices(upload_id: str) -> list[int]:
     d = _session_dir(upload_id)
-    if not d.is_dir():
-        return []
     out: list[int] = []
-    for child in d.iterdir():
-        name = child.name
-        if name.startswith("c") and name[1:].isdigit() and child.is_file():
-            out.append(int(name[1:]))
+    with as_root():  # root-only folder; see _load_meta_from_disk
+        if not d.is_dir():
+            return []
+        for child in d.iterdir():
+            name = child.name
+            if name.startswith("c") and name[1:].isdigit() and child.is_file():
+                out.append(int(name[1:]))
     out.sort()
     return out
 
