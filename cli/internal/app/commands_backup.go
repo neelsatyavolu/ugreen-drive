@@ -291,7 +291,7 @@ func cmdBackup(ctx context.Context, r *runner, args []string) error {
 		client.Share = me.Share
 	}
 	started := time.Now()
-	state, err := transfer.LoadBackupState(*stateFile, client.Base.String(), client.Share, localRoot, root)
+	state, moved, err := transfer.LoadBackupState(*stateFile, client.Base.String(), client.Share, localRoot, root)
 	if err != nil {
 		return err
 	}
@@ -303,7 +303,7 @@ func cmdBackup(ctx context.Context, r *runner, args []string) error {
 	}
 	in := backupInput{
 		scan: scan, state: state, root: root, now: r.now(), deleteAfter: *deleteAfter,
-		full: *verify || len(state.Files) == 0,
+		full: *verify || moved || len(state.Files) == 0,
 	}
 	r.phase("checking")
 	if in.full {
@@ -353,12 +353,14 @@ func cmdBackup(ctx context.Context, r *runner, args []string) error {
 	}
 
 	// Uploaded files are now owned; a failed or unattempted one keeps its old
-	// record, so a later local delete still finds it.
+	// record, so a later local delete still finds it, but no longer matches the
+	// local file, so the next quick run tries it again.
 	for _, job := range plan.jobs {
 		if entry, ok := batch.entries[job.file.Remote]; ok {
 			plan.keep[job.file.Rel] = transfer.BackupFile{Size: job.file.Size, ModTime: job.file.ModTime,
 				RemoteMtimeNS: entry.MtimeNS, Owned: true}
 		} else if prev, known := state.Files[job.file.Rel]; known {
+			prev.ModTime = 0
 			plan.keep[job.file.Rel] = prev
 		}
 	}

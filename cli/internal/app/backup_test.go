@@ -184,6 +184,44 @@ func TestBackupExcludesAndUnreadableFoldersAreLeftAlone(t *testing.T) {
 	}
 }
 
+// The Drive moved to a new address: the backup keeps what it knew (no hashing
+// every file, owned files can still be removed), checking the Drive in full once.
+func TestBackupKeepsItsStateWhenTheDriveMoves(t *testing.T) {
+	h := newHarness(t)
+	h.drive.dir("#recycle")
+	root := localTree(t, map[string]string{"a.txt": "a", "Docs/b.txt": "bb"})
+	state := filepath.Join(t.TempDir(), "state.json")
+	now := time.Unix(1_800_000_000, 0)
+	h.backup(t, now, root, state)
+
+	data, err := os.ReadFile(state)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var st transfer.BackupState
+	if err := json.Unmarshal(data, &st); err != nil {
+		t.Fatal(err)
+	}
+	st.Server = "https://drive.old.example.com"
+	if err := st.Save(state); err != nil {
+		t.Fatal(err)
+	}
+
+	os.Remove(filepath.Join(root, "a.txt"))
+	h.drive.fpCalls = 0
+	moved := h.backup(t, now.Add(time.Hour), root, state)
+	if !moved.Verified || moved.Unchanged != 1 || moved.Uploaded != 0 || moved.PendingDelete != 1 || h.drive.fpCalls != 0 {
+		t.Fatalf("after the move %+v, %d fingerprints", moved, h.drive.fpCalls)
+	}
+	h.drive.listCalls = 0
+	if quiet := h.backup(t, now.Add(2*time.Hour), root, state); quiet.Verified || h.drive.listCalls != 0 {
+		t.Fatalf("next run %+v, %d listings", quiet, h.drive.listCalls)
+	}
+	if out := h.backup(t, now.Add(9*24*time.Hour), root, state); strings.Join(out.Deleted, ",") != "Backups/Mac/a.txt" {
+		t.Fatalf("owned file not removed after the move: %+v", out)
+	}
+}
+
 func TestBackupVerifyReuploadsFilesMissingFromTheDrive(t *testing.T) {
 	h := newHarness(t)
 	root := localTree(t, map[string]string{"a.txt": "a"})
@@ -301,6 +339,26 @@ func TestBackupAFailedUploadKeepsTheOldRecord(t *testing.T) {
 	h.backup(t, now.Add(2*time.Hour), root, state)
 	if out := h.backup(t, now.Add(9*24*time.Hour), root, state); strings.Join(out.Deleted, ",") != "Backups/Mac/a.txt" {
 		t.Fatalf("%+v", out)
+	}
+}
+
+// A file unchanged here but missing from the Drive (found by a full check, as
+// after a move): if its upload fails, the next quick run still retries it.
+func TestBackupAFailedRepairIsRetriedByTheNextQuickRun(t *testing.T) {
+	h := newHarness(t)
+	root := localTree(t, map[string]string{"a.txt": "a", "keep.txt": "k"})
+	state := filepath.Join(t.TempDir(), "state.json")
+	now := time.Unix(1_800_000_000, 0)
+	h.backup(t, now, root, state)
+	delete(h.drive.files, "Backups/Mac/a.txt")
+	h.drive.failUpload = true
+	h.env.Now = func() time.Time { return now.Add(time.Hour) }
+	if code := h.run("--json", "backup", root, "Backups/Mac", "--state", state, "--verify"); code == ExitOK {
+		t.Fatal("upload failure should fail the run")
+	}
+	h.drive.failUpload = false
+	if out := h.backup(t, now.Add(2*time.Hour), root, state); out.Uploaded != 1 || h.data(t, "Backups/Mac/a.txt") != "a" {
+		t.Fatalf("not retried: %+v", out)
 	}
 }
 

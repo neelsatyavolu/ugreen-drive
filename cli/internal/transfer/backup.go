@@ -39,32 +39,35 @@ type BackupState struct {
 const backupStateVersion = 2
 
 // LoadBackupState reads the state file. A missing file, or one written for a
-// different folder pair, server or share, starts fresh (the next run checks
-// the Drive in full).
-func LoadBackupState(file, server, share, local, remote string) (BackupState, error) {
+// different folder pair or share, starts fresh (the next run checks the Drive
+// in full). One written for another server address is kept, since the Drive
+// moves domains: moved says so, and the caller checks the Drive in full once.
+// That costs a listing, while starting fresh would read every file on the NAS.
+func LoadBackupState(file, server, share, local, remote string) (st BackupState, moved bool, err error) {
 	fresh := BackupState{
 		Version: backupStateVersion, Server: server, Share: share, Local: local, Remote: remote,
 		Files: map[string]BackupFile{}, Missing: map[string]int64{},
 	}
 	data, err := os.ReadFile(file)
 	if errors.Is(err, fs.ErrNotExist) {
-		return fresh, nil
+		return fresh, false, nil
 	}
 	if err != nil {
-		return fresh, fmt.Errorf("read backup state: %w", err)
+		return fresh, false, fmt.Errorf("read backup state: %w", err)
 	}
-	var st BackupState
 	if err := json.Unmarshal(data, &st); err != nil || st.Version != backupStateVersion ||
-		st.Server != server || st.Share != share || st.Local != local || st.Remote != remote {
-		return fresh, nil
+		st.Share != share || st.Local != local || st.Remote != remote {
+		return fresh, false, nil
 	}
+	moved = st.Server != server
+	st.Server = server
 	if st.Files == nil {
 		st.Files = map[string]BackupFile{}
 	}
 	if st.Missing == nil {
 		st.Missing = map[string]int64{}
 	}
-	return st, nil
+	return st, moved, nil
 }
 
 // Save writes the state atomically (unique temp file + rename), readable only by the owner.

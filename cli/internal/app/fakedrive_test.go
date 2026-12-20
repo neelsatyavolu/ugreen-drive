@@ -45,6 +45,7 @@ type fakeDrive struct {
 	rangeReads int            // downloads that asked for a byte range
 	failLists  int            // next N folder listings fail with 502
 	listCalls  int            // /api/files requests
+	fpCalls    int            // /api/upload/fingerprint requests
 	onRange    func()         // runs after each ranged download (tests swap files mid-read)
 	failDelete bool           // /api/delete answers 403
 	speedUp    int64          // bytes received by /api/speedtest/upload
@@ -319,6 +320,7 @@ func (d *fakeDrive) serve(w http.ResponseWriter, r *http.Request) {
 		sort.Ints(received)
 		writeJSON(w, 200, map[string]any{"upload_id": q.Get("upload_id"), "received": received})
 	case "/api/upload/fingerprint":
+		d.fpCalls++
 		f, ok := d.files[r.FormValue("path")]
 		size, _ := strconv.Atoi(r.FormValue("size"))
 		if !ok || f.isDir || len(f.data) != size {
