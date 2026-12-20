@@ -39,7 +39,9 @@ docker/nginx.conf.template  nginx inside the image; __WEB_PORT__ filled by the e
 scripts/entrypoint.sh    Starts nginx, the app and upload workers; watchdog
 scripts/dev_server.py    Local UI preview with sample files and a fake sign-in
 docker-compose.yml       What users paste into UGOS → Docker → Project
-cli/                     `ugd` (Go): sign-in, file commands, the WebDAV helper Finder mounts
+cli/                     `ugd` (Go): sign-in, file commands, the WebDAV helper Finder mounts,
+                         `ugd install` (SSH install; the NAS side is internal/app/install_remote.sh,
+                         POSIX sh run as root, embedded in the binary); install.sh fetches release builds
 mac/                     Ugreen Drive.app (SwiftUI): Finder volume, Mac backup; build.sh, sign-release.sh; docs/MAC-APP.md
 ```
 
