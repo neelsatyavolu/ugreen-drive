@@ -38,3 +38,8 @@ func deviceName() string {
 	}
 	return "Mac"
 }
+
+// shellCommand runs a user-supplied command line (e.g. --password-cmd "op read …").
+func shellCommand(line string) *exec.Cmd {
+	return exec.Command("/bin/sh", "-c", line)
+}

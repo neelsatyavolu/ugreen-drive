@@ -21,7 +21,22 @@ It's a fork of [InFocus Drive](https://github.com/neelsatyavolu/infocus-drive), 
 
 ## Set it up
 
-You need a Ugreen NAS on UGOS Pro, an admin account on it, and about ten minutes. Everything after step 3 happens in the browser.
+You need a Ugreen NAS on UGOS Pro and an admin account on it. Either let an AI coding agent (Claude Code, Codex and the like) do the install over SSH, or click through it yourself in about ten minutes.
+
+### With an AI agent
+
+1. In UGOS, install **Docker** from the **App Center**, and turn on **SSH** in **Control Panel → Terminal**.
+2. Give your agent this, filled in:
+
+   > Install ugreen-drive on my Ugreen NAS at 192.168.1.50 (admin account `admin`, password in my password manager at `op://Private/NAS/password`). Get the CLI with `curl -fsSL https://raw.githubusercontent.com/neelsatyavolu/ugreen-drive/main/cli/install.sh | sh`, read `ugd help agents`, then run `ugd install`. Call the drive "Family Drive". *(For access away from home, add: the Cloudflare Tunnel token is at `op://Private/Tunnel/credential` and its public hostname is drive.example.com.)*
+
+The agent runs `ugd install`, which signs in to the NAS over SSH, writes the project to `/volume1/docker/ugreen-drive`, starts it, and checks that the drive answers on the home network and at the public address. It reads the password and token from your password manager (or asks you), never from its command line. Then it signs `ugd` in (you approve in the browser) and, on a Mac, installs the menu-bar app. Running `ugd install` again later updates the drive and keeps its settings.
+
+`ugd install` also works by hand: `ugd install admin@192.168.1.50 --check` tests the NAS without changing anything, and `ugd help install` lists the options.
+
+### By hand
+
+Everything after step 3 happens in the browser.
 
 1. **Install Docker.** In UGOS, open **App Center**, find **Docker** and install it.
 2. **Add the project.** Open **Docker → Project → Create**. Name it `ugreen-drive`, pick a folder such as `/volume1/docker/ugreen-drive`, and paste [`docker-compose.yml`](docker-compose.yml) from this repo. If the NAS has more than one storage volume, add a line for each (`- /volume2:/data/volume2`).

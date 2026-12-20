@@ -11,6 +11,10 @@ import (
 )
 
 func main() {
+	// ugd runs itself as ssh's password helper during "ugd install".
+	if app.AskpassMain(os.Getenv, os.Stdout) {
+		return
+	}
 	env, err := app.DefaultEnv()
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "ugd: %v\n", err)
