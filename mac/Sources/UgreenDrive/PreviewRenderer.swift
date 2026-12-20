@@ -36,18 +36,32 @@ enum PreviewRenderer {
         for dark in [true, false] {
             render(MainWindowView(drive: help), to: dir.appendingPathComponent("window-\(dark ? "dark" : "light").png"), dark: dark)
         }
-        let mac = BackupController.Settings(source: NSHomeDirectory(), shareID: "~admin", shareName: "admin",
-                                            remotePath: "Backups/MacBook")
-        let backups: [(String, BackupController.Settings?, BackupController.Outcome?, BackupController.Phase?)] = [
-            ("new", nil, nil, nil),
-            ("done", mac, .init(finishedAt: Date(), uploaded: 42, bytes: 318_000_000, unchanged: 18_230, pendingDelete: 3), nil),
-            ("running", mac, nil, .uploading),
-            ("failed", mac, .init(finishedAt: Date(), uploaded: 2, failed: 1, error: nil), nil),
+        let home = NSHomeDirectory()
+        let one = BackupController.Settings(sources: [.init(path: home, folder: "", stateName: "s0")],
+                                            shareID: "~admin", shareName: "admin", remotePath: "Backups/MacBook")
+        let three = BackupController.Settings(sources: [
+            .init(path: home + "/Documents", folder: "Documents", stateName: "s1"),
+            .init(path: home + "/Desktop/Photos", folder: "Photos", stateName: "s2"),
+            .init(path: home + "/Pictures/Photos", folder: "Photos (Pictures)", stateName: "s3"),
+        ], shareID: "~admin", shareName: "admin", remotePath: "Backups/MacBook")
+        let ok = BackupController.Outcome(finishedAt: Date(), uploaded: 42, bytes: 318_000_000, unchanged: 18_230, pendingDelete: 3)
+        let perSource: [String: BackupController.Outcome] = [
+            home + "/Documents": ok,
+            home + "/Desktop/Photos": .init(finishedAt: Date(), uploaded: 2, failed: 1),
         ]
-        for (name, settings, outcome, phase) in backups {
+        let backups: [(String, BackupController.Settings?, BackupController.Outcome?, BackupController.Phase?, [String: BackupController.Outcome])] = [
+            ("new", nil, nil, nil, [:]),
+            ("done", one, ok, nil, [home: ok]),
+            ("running", one, nil, .uploading, [:]),
+            ("failed", one, .init(finishedAt: Date(), uploaded: 2, failed: 1, error: nil), nil, [home: .init(finishedAt: Date(), uploaded: 2, failed: 1)]),
+            ("three", three, .init(finishedAt: Date(), uploaded: 44, bytes: 318_000_000, unchanged: 18_230, failed: 1), nil, perSource),
+            ("three-running", three, nil, .uploading, perSource),
+        ]
+        for (name, settings, outcome, phase, sources) in backups {
             let drive = scenarios().first { $0.0 == "connected" }!.1
             drive.backup.preview(settings: settings, outcome: outcome, running: phase,
-                                 progress: .init(filesDone: 12, filesTotal: 40, bytesDone: 120_000_000, bytesTotal: 310_000_000))
+                                 progress: .init(filesDone: 12, filesTotal: 40, bytesDone: 120_000_000, bytesTotal: 310_000_000),
+                                 sourceOutcomes: sources)
             for dark in [true, false] {
                 render(MainWindowView(drive: drive), to: dir.appendingPathComponent("backup-\(name)-\(dark ? "dark" : "light").png"), dark: dark)
             }

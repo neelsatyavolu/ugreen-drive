@@ -1,14 +1,14 @@
 import AppKit
 import Combine
 
-/// Mac backup: copies a folder on this Mac to a Drive folder every hour with `ugd backup`. The
+/// Mac backup: copies folders on this Mac into one Drive folder every hour with `ugd backup`. The
 /// CLI remembers what it sent, so a run where little changed only walks the
 /// local folder. Files deleted here are moved to the share's Recycle bin once
 /// they've stayed deleted for a week.
 @MainActor
 final class BackupController: ObservableObject {
     struct Settings: Codable, Equatable {
-        var source: String     // absolute local folder
+        var sources: [Source]  // see BackupSources.swift
         var shareID: String    // --share
         var shareName: String  // folder name at the volume root, for display
         var remotePath: String // inside the share; "" = share root
@@ -53,12 +53,20 @@ final class BackupController: ObservableObject {
     @Published private(set) var isRunning = false
     @Published private(set) var phase: Phase?
     @Published private(set) var progress = Progress()
+    /// Each folder's own last result, by its path.
+    @Published private(set) var sourceOutcomes: [String: Outcome] = [:]
+    /// The folder being backed up now, while a run goes through the list.
+    @Published private(set) var current: Source?
 
     private weak var drive: DriveController?
     private var timer: Timer?
     private var process: Process?
     private var cancelled = false
     private var forward: AnyCancellable?
+    private var queue: [Source] = []
+    private var runResults: [Outcome] = []
+    private var runVerify = false
+    private var runAllOK = true
     private let defaults = UserDefaults.standard
     private var lastAttempt: Date? {
         get { defaults.object(forKey: "backupLastAttempt") as? Date }
@@ -72,6 +80,11 @@ final class BackupController: ObservableObject {
     init() {
         settings = Self.load(Settings.self, key: "backupSettings")
         lastOutcome = Self.load(Outcome.self, key: "backupLastOutcome")
+        sourceOutcomes = Self.load([String: Outcome].self, key: "backupSourceOutcomes") ?? [:]
+        // Set up with one folder in an earlier version: its last result is that folder's.
+        if sourceOutcomes.isEmpty, let only = settings?.sources.first, settings?.sources.count == 1, let lastOutcome {
+            sourceOutcomes[only.path] = lastOutcome
+        }
     }
 
     func start(drive: DriveController) {
@@ -99,16 +112,36 @@ final class BackupController: ObservableObject {
     var available: Bool { drive?.backupAvailable == true }
 
     func runNow() {
-        // Both folders must be chosen: never a half-set-up backup.
-        guard !isRunning, isConfigured, let settings, let drive, available,
-              let binary = Bundle.main.url(forAuxiliaryExecutable: "ugd") else { return }
+        // Both sides must be chosen: never a half-set-up backup.
+        guard !isRunning, isConfigured, let settings, available else { return }
         let now = Date()
         lastAttempt = now
-        let verify = lastVerify.map { now.timeIntervalSince($0) >= Self.verifyInterval } ?? true
+        runVerify = lastVerify.map { now.timeIntervalSince($0) >= Self.verifyInterval } ?? true
+        queue = settings.sources
+        runResults = []
+        runAllOK = true
+        isRunning = true
+        runNext()
+    }
+
+    /// One folder at a time, so they don't compete for the connection. One
+    /// that fails doesn't stop the rest.
+    private func runNext() {
+        guard !cancelled, let settings, !queue.isEmpty else { finishRun(); return }
+        let source = queue.removeFirst()
+        current = source
+        phase = .scanning
+        progress = Progress()
+        guard let drive, let binary = Bundle.main.url(forAuxiliaryExecutable: "ugd") else {
+            recordSource(source, Outcome(finishedAt: Date(), error: "Couldn't find the ugd helper in the app."), ok: false)
+            runNext()
+            return
+        }
         let process = Process()
         process.executableURL = binary
-        process.arguments = Self.arguments(settings: settings, server: drive.serverURL, stateFile: Self.stateFile.path,
-                                           verify: verify, home: FileManager.default.homeDirectoryForCurrentUser.path)
+        process.arguments = Self.arguments(source: source, settings: settings, server: drive.serverURL,
+                                           stateFile: Self.stateFile(named: source.stateName).path,
+                                           verify: runVerify, home: FileManager.default.homeDirectoryForCurrentUser.path)
         let output = Pipe(), errors = Pipe()
         process.standardOutput = output
         process.standardError = errors
@@ -135,26 +168,23 @@ final class BackupController: ObservableObject {
                     try? await Task.sleep(nanoseconds: 50_000_000)
                 }
                 try? await Task.sleep(nanoseconds: 100_000_000) // stderr's last lines
-                self?.finished(status: status, stdout: result.data, stderrTail: lines.tail, verified: verify)
+                self?.finished(source: source, status: status, stdout: result.data, stderrTail: lines.tail)
             }
         }
         do {
             try process.run()
+            self.process = process
         } catch {
-            record(Outcome(finishedAt: Date(), error: "Couldn't start the backup: \(error.localizedDescription)"))
-            return
+            recordSource(source, Outcome(finishedAt: Date(), error: "Couldn't start the backup: \(error.localizedDescription)"), ok: false)
+            runNext()
         }
-        self.process = process
-        isRunning = true
-        phase = .scanning
-        progress = Progress()
     }
 
     func cancel() {
-        if let process, process.isRunning {
-            cancelled = true
-            process.interrupt()
-        }
+        guard isRunning else { return }
+        cancelled = true
+        queue = []
+        if let process, process.isRunning { process.interrupt() }
     }
 
     private func event(_ line: String) {
@@ -173,19 +203,37 @@ final class BackupController: ObservableObject {
         }
     }
 
-    private func finished(status: Int32, stdout: Data, stderrTail: String, verified: Bool) {
+    private func finished(source: Source, status: Int32, stdout: Data, stderrTail: String) {
         process = nil
-        isRunning = false
-        phase = nil
-        let stopped = cancelled
-        cancelled = false
         // A result on stdout covers partial runs too (some files failed).
         var outcome = Self.outcome(stdout: stdout, at: Date())
             ?? Outcome(finishedAt: Date(), error: CLIError.from(status: status, stderr: Data(stderrTail.utf8)).localizedDescription)
-        if stopped { outcome.error = "Stopped before it finished. The next backup picks up from here." }
-        if status == 0 && verified { lastVerify = Date() }
-        record(outcome)
-        if status == CLIError.exitAuth { Task { await drive?.refreshAccount() } }
+        if cancelled { outcome.error = "Stopped before it finished. The next backup picks up from here." }
+        recordSource(source, outcome, ok: status == 0)
+        if status == CLIError.exitAuth {
+            // Signed out: the other folders would fail the same way.
+            queue = []
+            Task { await drive?.refreshAccount() }
+        }
+        runNext()
+    }
+
+    private func recordSource(_ source: Source, _ outcome: Outcome, ok: Bool) {
+        if !ok { runAllOK = false }
+        runResults.append(outcome)
+        sourceOutcomes[source.path] = outcome
+        Self.save(sourceOutcomes, key: "backupSourceOutcomes")
+    }
+
+    private func finishRun() {
+        let stopped = cancelled
+        cancelled = false
+        queue = []
+        isRunning = false
+        phase = nil
+        current = nil
+        if runAllOK && !stopped && runVerify { lastVerify = Date() }
+        if let combined = Self.combined(runResults, at: Date()) { record(combined) }
         if drive?.isTransferring == false { drive?.updater.transfersIdle() }
     }
 
@@ -196,22 +244,44 @@ final class BackupController: ObservableObject {
 
     // MARK: Settings
 
-    /// Pick the Mac folder to back up.
-    func chooseSource() {
+    /// Pick Mac folders to back up (several at once is fine).
+    func addSources() {
         let panel = NSOpenPanel()
         panel.canChooseDirectories = true
         panel.canChooseFiles = false
-        panel.allowsMultipleSelection = false
-        panel.prompt = "Back Up This Folder"
-        panel.message = "Choose a folder to back up. Your home folder backs up everything you keep on this Mac."
+        panel.allowsMultipleSelection = true
+        panel.prompt = "Back Up"
+        panel.message = "Choose folders to back up (⌘-click to pick several). Each one gets its own folder on the Drive."
         panel.directoryURL = FileManager.default.homeDirectoryForCurrentUser
         NSApp.activate(ignoringOtherApps: true)
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        if let problem = Self.sourceProblem(url.path, volume: drive?.connectedVolume?.path) {
-            drive?.showMessage(problem)
-            return
+        guard panel.runModal() == .OK else { return }
+        var problems: [String] = []
+        let home = FileManager.default.homeDirectoryForCurrentUser.standardizedFileURL.path
+        update { settings in
+            for url in panel.urls {
+                let path = url.standardizedFileURL.path
+                if let problem = Self.sourceProblem(path, volume: drive?.connectedVolume?.path)
+                    ?? Self.addProblem(path, to: settings.sources) {
+                    problems.append(problem)
+                    continue
+                }
+                let taken = Self.namesInUse(by: settings.sources) { dir in
+                    (try? FileManager.default.contentsOfDirectory(atPath: dir)) ?? []
+                }
+                let folder = Self.folderName(for: path, home: home, existing: settings.sources, taken: taken)
+                settings.sources.append(Source(path: path, folder: folder, stateName: "backup-state-\(UUID().uuidString).json"))
+            }
         }
-        update { $0.source = url.standardizedFileURL.path }
+        if let first = problems.first { drive?.showMessage(first) }
+    }
+
+    /// Stop backing up a folder. What it already put on the Drive stays there.
+    func removeSource(_ source: Source) {
+        guard !isRunning else { return }
+        update { $0.sources.removeAll { $0.path == source.path } }
+        sourceOutcomes[source.path] = nil
+        Self.save(sourceOutcomes, key: "backupSourceOutcomes")
+        try? FileManager.default.removeItem(at: Self.stateFile(named: source.stateName))
     }
 
     /// Pick where on the Drive it goes, in the mounted volume.
@@ -251,27 +321,39 @@ final class BackupController: ObservableObject {
     private func update(_ change: (inout Settings) -> Void) {
         guard !isRunning else { return } // a run's result belongs to the folders it started with
         let before = settings
-        var next = before ?? Settings(source: "", shareID: "", shareName: "", remotePath: "")
+        var next = before ?? Settings(sources: [], shareID: "", shareName: "", remotePath: "")
         change(&next)
         settings = next
         Self.save(next, key: "backupSettings")
         if Self.pairChanged(before, next) {
-            // A new folder pair: the old result doesn't describe it, and it runs right away.
+            // A new Drive folder: the old results don't describe it, and it runs right away.
             lastOutcome = nil
             defaults.removeObject(forKey: "backupLastOutcome")
+            sourceOutcomes = [:]
+            defaults.removeObject(forKey: "backupSourceOutcomes")
             lastAttempt = nil
             lastVerify = nil
+            runIfDue()
+        } else if Self.sourcesAdded(before, next) {
+            // A new folder backs up right away; the others only check for changes.
+            lastAttempt = nil
             runIfDue()
         }
     }
 
     nonisolated static func pairChanged(_ a: Settings?, _ b: Settings) -> Bool {
-        a?.source != b.source || a?.shareID != b.shareID || a?.remotePath != b.remotePath
+        a?.shareID != b.shareID || a?.remotePath != b.remotePath
+    }
+
+    nonisolated static func sourcesAdded(_ a: Settings?, _ b: Settings) -> Bool {
+        let before = Set((a?.sources ?? []).map(\.path))
+        return b.sources.contains { !before.contains($0.path) }
     }
 
     var isConfigured: Bool {
         guard let settings else { return false }
-        return settings.source.hasPrefix("/") && settings.source != "/" && !settings.shareID.isEmpty
+        return !settings.sources.isEmpty && !settings.shareID.isEmpty
+            && settings.sources.allSatisfy { $0.path.hasPrefix("/") && $0.path != "/" }
     }
 
     var diagnostics: String {
@@ -279,20 +361,23 @@ final class BackupController: ObservableObject {
         let last = lastOutcome.map { o in
             "last \(Formatting.time(o.finishedAt)): \(o.uploaded) uploaded, \(o.failed) failed" + (o.error.map { " — \($0)" } ?? "")
         } ?? "never run"
-        return "\(settings.automatic ? "hourly" : "manual"), \(last)"
+        return "\(settings.sources.count) folder(s), \(settings.automatic ? "hourly" : "manual"), \(last)"
     }
 
     #if DEBUG
     /// PreviewRenderer: show the section with this state.
     private(set) var previewShown: Bool?
 
-    func preview(settings: Settings?, outcome: Outcome?, running: Phase? = nil, progress: Progress = Progress()) {
+    func preview(settings: Settings?, outcome: Outcome?, running: Phase? = nil, progress: Progress = Progress(),
+                 sourceOutcomes: [String: Outcome] = [:]) {
         previewShown = true
         self.settings = settings
         lastOutcome = outcome
         isRunning = running != nil
         phase = running
+        current = running == nil ? nil : settings?.sources.last
         self.progress = progress
+        self.sourceOutcomes = sourceOutcomes
     }
     #endif
 
@@ -303,11 +388,12 @@ final class BackupController: ObservableObject {
             .appendingPathComponent("Library/Application Support/Ugreen Drive/backup-state.json")
     }
 
-    nonisolated static func arguments(settings: Settings, server: String, stateFile: String, verify: Bool, home: String) -> [String] {
+    nonisolated static func arguments(source: Source, settings: Settings, server: String, stateFile: String,
+                                      verify: Bool, home: String) -> [String] {
         var args = ["--json", "--server", server, "--share", settings.shareID,
-                    "backup", settings.source, settings.remotePath.isEmpty ? "/" : settings.remotePath,
+                    "backup", source.path, remote(for: source, in: settings),
                     "--state", stateFile, "--delete-after", deleteAfter, "--progress"]
-        for rel in excludes(source: settings.source, home: home) { args += ["--exclude", rel] }
+        for rel in excludes(source: source.path, home: home) { args += ["--exclude", rel] }
         if verify { args.append("--verify") }
         return args
     }
@@ -347,6 +433,28 @@ final class BackupController: ObservableObject {
                        noRecycleBin: obj["no_recycle_bin"] as? Bool ?? false,
                        unreadable: obj["unreadable_count"] as? Int ?? 0,
                        unreadableSample: Array(((obj["unreadable"] as? [String]) ?? []).prefix(3)))
+    }
+
+    /// One result for the whole run: the counts added up, and any folder's error.
+    nonisolated static func combined(_ results: [Outcome], at date: Date) -> Outcome? {
+        guard !results.isEmpty else { return nil }
+        var all = Outcome(finishedAt: date)
+        for r in results {
+            all.uploaded += r.uploaded; all.bytes += r.bytes; all.unchanged += r.unchanged
+            all.deleted += r.deleted; all.pendingDelete += r.pendingDelete; all.failed += r.failed
+            all.conflicts += r.conflicts; all.unreadable += r.unreadable
+            all.noRecycleBin = all.noRecycleBin || r.noRecycleBin
+            all.unreadableSample = Array((all.unreadableSample + r.unreadableSample).prefix(3))
+        }
+        let errors = results.compactMap(\.error)
+        if errors.count == results.count {
+            all.error = errors.first
+        } else if !errors.isEmpty {
+            // Some folders backed up: say how many didn't, not just the first error.
+            all.error = errors.count == 1 ? "1 folder didn't back up: \(errors[0])"
+                                          : "\(errors.count) folders didn't back up. The first: \(errors[0])"
+        }
+        return all
     }
 
     private static func load<T: Decodable>(_ type: T.Type, key: String) -> T? {
