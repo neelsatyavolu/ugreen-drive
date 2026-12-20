@@ -2,9 +2,9 @@
  * Admin Settings: drive name and addresses, sign-in methods, linked sign-ins.
  * NAS administrators only (the server checks too). Saved to /config/settings.json.
  */
-import * as api from "./api.js?v=20261220-upfix";
-import { ApiError } from "./api.js?v=20261220-upfix";
-import { el, icon } from "./dom.js?v=20261220-upfix";
+import * as api from "./api.js?v=20261220-fonts";
+import { ApiError } from "./api.js?v=20261220-fonts";
+import { el, icon } from "./dom.js?v=20261220-fonts";
 
 const SECRET_KEYS = ["google_client_secret", "resend_api_key", "tunnel_token"];
 
