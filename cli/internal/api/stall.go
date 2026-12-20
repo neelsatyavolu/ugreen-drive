@@ -18,11 +18,24 @@ var ErrStalled = errors.New("the connection stopped moving")
 // and retried on a fresh connection. A var so tests can shorten it.
 var StallTimeout = 30 * time.Second
 
+// LANStallTimeout replaces StallTimeout on the home network, where nothing
+// buffers in between and a healthy piece answers within seconds: a stalled
+// one (seen on Wi-Fi to the NAS, recovering only after ~100 s) is resent
+// sooner.
+var LANStallTimeout = 10 * time.Second
+
+// stallLimit is the stall timeout for a request this client sends now.
+func (c *Client) stallLimit() time.Duration {
+	if c.LAN.Get() != nil {
+		return LANStallTimeout
+	}
+	return StallTimeout
+}
+
 // watchStall returns a context that is cancelled with ErrStalled once body
-// has not been read for StallTimeout, the reader to send instead of body, and
-// a stop function to call when the request is over.
-func watchStall(parent context.Context, body io.Reader) (context.Context, io.Reader, func()) {
-	limit := StallTimeout // read once: the watcher goroutine must not race a test changing it
+// has not been read for limit, the reader to send instead of body, and a stop
+// function to call when the request is over.
+func watchStall(parent context.Context, body io.Reader, limit time.Duration) (context.Context, io.Reader, func()) {
 	ctx, cancel := context.WithCancelCause(parent)
 	r := &touchReader{r: body}
 	r.touch()

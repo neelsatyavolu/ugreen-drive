@@ -85,7 +85,7 @@ func TestWatchStallCancelsOnlyWhenIdle(t *testing.T) {
 	defer func() { StallTimeout = old }()
 
 	pr, pw := io.Pipe()
-	ctx, body, stop := watchStall(context.Background(), pr)
+	ctx, body, stop := watchStall(context.Background(), pr, StallTimeout)
 	defer stop()
 	go func() { // keeps moving for 3x the timeout, then goes quiet
 		for i := 0; i < 15; i++ {
@@ -103,5 +103,21 @@ func TestWatchStallCancelsOnlyWhenIdle(t *testing.T) {
 	<-ctx.Done()
 	if !errors.Is(stalled(ctx, ctx.Err()), ErrStalled) {
 		t.Fatalf("cause = %v, want ErrStalled", context.Cause(ctx))
+	}
+}
+
+func TestStallLimitIsShorterOnTheHomeNetwork(t *testing.T) {
+	base, _ := url.Parse("https://drive.example")
+	lanBase, _ := url.Parse("http://192.168.1.10:8790")
+	c := &Client{Base: base, LAN: &LANRoute{}}
+	if got := c.stallLimit(); got != StallTimeout {
+		t.Fatalf("internet: %s, want %s", got, StallTimeout)
+	}
+	c.LAN.Set(&Route{Base: lanBase})
+	if got := c.stallLimit(); got != LANStallTimeout {
+		t.Fatalf("LAN: %s, want %s", got, LANStallTimeout)
+	}
+	if LANStallTimeout >= StallTimeout {
+		t.Fatal("the LAN timeout should be the shorter one")
 	}
 }

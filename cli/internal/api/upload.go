@@ -107,7 +107,7 @@ func (c *Client) uploadSimple(ctx context.Context, dir, name string, body io.Rea
 		}
 		pw.CloseWithError(err)
 	}()
-	ctx, sent, stop := watchStall(ctx, pr)
+	ctx, sent, stop := watchStall(ctx, pr, c.stallLimit())
 	defer stop()
 	req, err := c.newBulkRequest(ctx, http.MethodPost, "/api/upload", nil, sent)
 	if err != nil {
@@ -294,7 +294,7 @@ func (c *Client) sendChunkWithRetry(ctx context.Context, session ChunkSession, f
 }
 
 func (c *Client) sendChunk(ctx context.Context, uploadID string, index int, body io.Reader, length int64) error {
-	ctx, body, stop := watchStall(ctx, body)
+	ctx, body, stop := watchStall(ctx, body, c.stallLimit())
 	defer stop()
 	q := url.Values{"upload_id": {uploadID}, "index": {strconv.Itoa(index)}}
 	req, err := c.newBulkRequest(ctx, http.MethodPut, "/api/upload/chunk", q, body)
