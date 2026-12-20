@@ -57,7 +57,10 @@ const start = async (writer) => {
   }).promise;
 };
 
-test('ranges over both connections assemble the exact file', async () => {
+test('ranges over both connections assemble the exact file', async (t) => {
+  // The second connection is only used over https (through Cloudflare).
+  globalThis.location = { protocol: 'https:' };
+  t.after(() => { delete globalThis.location; });
   const calls = fakeDrive(() => '"v1"');
   const writer = fakeWriter();
   const result = await start(writer);

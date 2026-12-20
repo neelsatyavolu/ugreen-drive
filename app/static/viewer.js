@@ -5,10 +5,10 @@
  * per preview kind. The host app injects modal plumbing and download actions
  * so this module stays free of app.js internals.
  */
-import { el, icon } from "./dom.js?v=20261220-ifblue";
-import { describeKind, displayName, formatSize, previewKind } from "./format.js?v=20261220-ifblue";
-import { createMediaPlayer } from "./player.js?v=20261220-ifblue";
-import { enhanceMarkdownPreview, isMarkdown } from "./markdown.js?v=20261220-ifblue";
+import { el, icon } from "./dom.js?v=20261220-upfix";
+import { describeKind, displayName, formatSize, previewKind } from "./format.js?v=20261220-upfix";
+import { createMediaPlayer } from "./player.js?v=20261220-upfix";
+import { enhanceMarkdownPreview, isMarkdown } from "./markdown.js?v=20261220-upfix";
 
 const TEXT_LIMIT_BYTES = 1_500_000;
 const ZOOM_MIN = 1;

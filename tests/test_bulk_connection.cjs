@@ -27,7 +27,9 @@ const mints = (calls) => calls.filter((c) => minted(c.url)).length;
 
 test('every other stream uses the second connection', async () => {
   const { usesSecondConnection } = await load();
-  assert.deepEqual([0, 1, 2, 3].map(usesSecondConnection), [false, true, false, true]);
+  assert.deepEqual([0, 1, 2, 3].map((i) => usesSecondConnection(i, true)), [false, true, false, true]);
+  // Plain http (home network): every stream stays on the cookie connection.
+  assert.deepEqual([0, 1, 2, 3].map((i) => usesSecondConnection(i, false)), [false, false, false, false]);
 });
 
 test('the first connection is a plain cookie request and mints no token', async () => {

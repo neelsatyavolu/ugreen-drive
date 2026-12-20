@@ -1,6 +1,6 @@
-import { el } from "./dom.js?v=20261220-ifblue";
-import { marked } from "./vendor/marked.js?v=20261220-ifblue";
-import DOMPurify from "./vendor/dompurify.js?v=20261220-ifblue";
+import { el } from "./dom.js?v=20261220-upfix";
+import { marked } from "./vendor/marked.js?v=20261220-upfix";
+import DOMPurify from "./vendor/dompurify.js?v=20261220-upfix";
 
 export function isMarkdown(name) {
   return /\.(md|markdown)$/i.test(name);
