@@ -1,32 +1,58 @@
 import AppKit
 import SwiftUI
 
-/// "Drive Ledger" (same tokens as the Drive web app, DESIGN.md): warm
-/// off-black canvas with warm off-white text (a light paper variant), one
-/// blue accent for small marks, Geist for UI copy, Geist Mono for headings,
-/// labels and data, flat surfaces and 4px corners.
+/// Ledger (DESIGN.md, the same tokens as the Drive web app): warm off-black
+/// canvas or warm paper, four text steps, blue as the only color (links,
+/// focus, selection, the accent mark), ok/danger/warn for state only.
+/// Newsreader for what people read (headlines), Geist for controls and UI
+/// copy, Geist Mono for every number, path and label (sentence case, never
+/// tracked caps). Flat: hairlines and luminance steps, 4px controls, 6px
+/// panels, rules over boxes.
 enum Brand {
+    /// Buttons, inputs, rows and chips.
     static let radius: CGFloat = 4
+    /// Panels and wells.
+    static let panelRadius: CGFloat = 6
 
-    /// Primary buttons: text-colored fill with canvas-colored text.
-    static let fill = Color.dynamic(dark: .hex(0xF2F0EA), light: .hex(0x16161A))
-    static let fillHover = Color.dynamic(dark: .hex(0xF2F0EA, alpha: 0.86), light: .hex(0x16161A, alpha: 0.86))
-    static let onBrand = Color.dynamic(dark: .hex(0x0E0E0D), light: .hex(0xF7F5EF))
-    static let accent = Color.dynamic(dark: .hex(0x4C8DFF), light: .hex(0x2A63CC))
-    static let accentTint = Color.dynamic(dark: .hex(0x4C8DFF, alpha: 0.12), light: .hex(0x2A63CC, alpha: 0.10))
-    static let danger = Color.dynamic(dark: .hex(0xEE5A4B), light: .hex(0xBC2E23))
-    static let dangerTint = Color.dynamic(dark: .hex(0xEE5A4B, alpha: 0.12), light: .hex(0xBC2E23, alpha: 0.08))
+    static var control: RoundedRectangle { RoundedRectangle(cornerRadius: radius, style: .continuous) }
+    static var panel: RoundedRectangle { RoundedRectangle(cornerRadius: panelRadius, style: .continuous) }
 
+    // Surfaces
     static let background = Color.dynamic(dark: .hex(0x0E0E0D), light: .hex(0xF7F5EF))
     static let card = Color.dynamic(dark: .hex(0x141413), light: .hex(0xFBFAF6))
-    static let secondary = Color.dynamic(dark: .hex(0x1A1A18), light: .hex(0xEFECE4))
-    static let border = Color.dynamic(dark: .hex(0xF2F0EA, alpha: 0.10), light: .hex(0x16161A, alpha: 0.12))
-    static let foreground = Color.dynamic(dark: .hex(0xF2F0EA), light: .hex(0x16161A))
-    static let muted = Color.dynamic(dark: .hex(0xF2F0EA, alpha: 0.55), light: .hex(0x16161A, alpha: 0.64))
+    static let secondary = Color.dynamic(dark: .hex(0x1A1A18), light: .hex(0xEFECE4)) // hover
+    static let deep = Color.dynamic(dark: .hex(0x090908), light: .hex(0x141413))
 
-    /// Registers the bundled Geist and Geist Mono (SIL OFL) for this process.
+    // Text: ink → body → muted → stone (disabled only)
+    static let foreground = Color.dynamic(dark: .hex(0xF2F0EA), light: .hex(0x16161A))
+    static let body = Color.dynamic(dark: .hex(0xF2F0EA, alpha: 0.86), light: .hex(0x16161A, alpha: 0.86))
+    static let muted = Color.dynamic(dark: .hex(0xF2F0EA, alpha: 0.55), light: .hex(0x16161A, alpha: 0.64))
+    static let stone = Color.dynamic(dark: .hex(0xF2F0EA, alpha: 0.28), light: .hex(0x16161A, alpha: 0.28))
+
+    // Lines
+    static let border = Color.dynamic(dark: .hex(0xF2F0EA, alpha: 0.08), light: .hex(0x16161A, alpha: 0.10))
+    static let borderStrong = Color.dynamic(dark: .hex(0xF2F0EA, alpha: 0.18), light: .hex(0x16161A, alpha: 0.22))
+    /// Input and switch borders (3:1 against the surface).
+    static let field = Color.dynamic(dark: .hex(0xF2F0EA, alpha: 0.42), light: .hex(0x16161A, alpha: 0.50))
+
+    // The primary button: ink fill, canvas text.
+    static let fill = Color.dynamic(dark: .hex(0xF2F0EA), light: .hex(0x16161A))
+    static let fillHover = Color.dynamic(dark: .hex(0xE4E1D9), light: .hex(0x2A2A2F))
+    static let onBrand = Color.dynamic(dark: .hex(0x0E0E0D), light: .hex(0xF7F5EF))
+
+    // Blue, the only color
+    static let accent = Color.dynamic(dark: .hex(0x4C8DFF), light: .hex(0x2A63CC))
+    static let accentTint = Color.dynamic(dark: .hex(0x4C8DFF, alpha: 0.10), light: .hex(0x2A63CC, alpha: 0.09))
+
+    // State only (dots, results, errors), never surfaces
+    static let ok = Color.dynamic(dark: .hex(0x4FBF85), light: .hex(0x1A7048))
+    static let warn = Color.dynamic(dark: .hex(0xD9A23A), light: .hex(0x8A5E12))
+    static let danger = Color.dynamic(dark: .hex(0xEE5A4B), light: .hex(0xBC2E23))
+    static let dangerTint = Color.dynamic(dark: .hex(0xEE5A4B, alpha: 0.10), light: .hex(0xBC2E23, alpha: 0.08))
+
+    /// Registers the bundled Newsreader, Geist and Geist Mono (SIL OFL) for this process.
     static func registerFonts() {
-        for name in ["Geist", "GeistMono"] {
+        for name in ["Newsreader", "Geist", "GeistMono"] {
             if let url = Bundle.main.url(forResource: name, withExtension: "ttf", subdirectory: "Fonts") {
                 CTFontManagerRegisterFontsForURL(url as CFURL, .process, nil)
             }
@@ -35,14 +61,20 @@ enum Brand {
 }
 
 extension Font {
+    /// Newsreader for what people read: window and card headlines.
+    /// The variable font's optical size follows the point size.
+    static func serif(_ size: CGFloat, _ weight: Font.Weight = .regular) -> Font {
+        .custom("Newsreader", size: size).weight(weight)
+    }
+
     /// Geist for buttons, forms and UI copy.
     static func sans(_ size: CGFloat, _ weight: Font.Weight = .regular) -> Font {
         .custom("Geist", size: size).weight(weight)
     }
 
-    /// Geist Mono for headings, labels, the wordmark and data (sizes, speeds, paths).
+    /// Geist Mono for numbers, paths, sizes, speeds and labels.
     static func mono(_ size: CGFloat, _ weight: Font.Weight = .regular) -> Font {
-        .custom("Geist Mono", size: size).weight(weight)
+        .custom("Geist Mono", size: size).weight(weight).monospacedDigit()
     }
 }
 
@@ -67,33 +99,41 @@ extension NSColor {
     }
 }
 
-/// Solid text-colored button with canvas-colored text, square corners.
+/// The one primary action: ink fill, canvas text, 4px corners.
+/// Disabled: stone text on the hover surface with a hairline (no opacity
+/// fade; stone on the ink fill would be invisible).
 struct PrimaryButtonStyle: ButtonStyle {
     @Environment(\.isEnabled) private var isEnabled
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.sans(13, .semibold))
-            .foregroundStyle(Brand.onBrand)
+            .font(.sans(13, .medium))
+            .foregroundStyle(isEnabled ? Brand.onBrand : Brand.stone)
             .frame(maxWidth: .infinity, minHeight: 32)
-            .background(configuration.isPressed ? Brand.fillHover : Brand.fill, in: Rectangle())
-            .opacity(isEnabled ? 1 : 0.45)
-            .contentShape(Rectangle())
+            .background(fill(pressed: configuration.isPressed), in: Brand.control)
+            .overlay(Brand.control.strokeBorder(isEnabled ? Color.clear : Brand.border))
+            .contentShape(Brand.control)
+    }
+
+    private func fill(pressed: Bool) -> Color {
+        guard isEnabled else { return Brand.secondary }
+        return pressed ? Brand.fillHover : Brand.fill
     }
 }
 
-/// Quiet outlined button.
+/// Ghost button: transparent, strong hairline, ink text; fills on press.
 struct SecondaryButtonStyle: ButtonStyle {
     var tint: Color = Brand.foreground
+    @Environment(\.isEnabled) private var isEnabled
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(.sans(13, .medium))
-            .foregroundStyle(tint)
+            .foregroundStyle(isEnabled ? tint : Brand.stone)
             .frame(maxWidth: .infinity, minHeight: 32)
-            .background(configuration.isPressed ? Brand.secondary : Color.clear, in: Rectangle())
-            .overlay(Rectangle().strokeBorder(Brand.border))
-            .contentShape(Rectangle())
+            .background(configuration.isPressed ? Brand.secondary : Color.clear, in: Brand.control)
+            .overlay(Brand.control.strokeBorder(isEnabled ? Brand.borderStrong : Brand.border))
+            .contentShape(Brand.control)
     }
 }
 
@@ -109,29 +149,59 @@ struct LinkButtonStyle: ButtonStyle {
     }
 }
 
-/// Uppercase Geist Mono eyebrow with 0.08em tracking.
+/// A section's label: Geist Mono in sentence case, ink (never tracked caps).
 struct SectionLabel: View {
     let text: String
 
     var body: some View {
-        Text(text.uppercased())
-            .font(.mono(11, .medium))
-            .tracking(0.9)
-            .foregroundStyle(Brand.muted)
+        Text(text)
+            .font(.mono(12))
+            .foregroundStyle(Brand.foreground)
     }
 }
 
-/// The wordmark: a small accent square, then the Drive's name in Geist Mono caps.
-struct Wordmark: View {
-    let name: String
-    var size: CGFloat = 14
+/// A section rule: a strong hairline with a mono label on the left and
+/// optional trailing content (real data or one small action) on the right.
+struct SectionRule<Trailing: View>: View {
+    let label: String
+    @ViewBuilder var trailing: () -> Trailing
+
+    init(_ label: String, @ViewBuilder trailing: @escaping () -> Trailing = { EmptyView() }) {
+        self.label = label
+        self.trailing = trailing
+    }
 
     var body: some View {
-        HStack(spacing: size * 0.6) {
-            Rectangle().fill(Brand.accent).frame(width: size * 0.75, height: size * 0.75)
-            Text(name.uppercased())
-                .font(.mono(size, .semibold))
-                .tracking(size * 0.06)
+        VStack(spacing: 8) {
+            Rectangle().fill(Brand.borderStrong).frame(height: 1)
+            HStack(alignment: .firstTextBaseline) {
+                SectionLabel(text: label)
+                Spacer(minLength: 8)
+                trailing()
+            }
+        }
+    }
+}
+
+/// A hairline between rows of a list.
+struct Hairline: View {
+    var body: some View {
+        Rectangle().fill(Brand.border).frame(height: 1)
+    }
+}
+
+/// The wordmark: a small accent mark, then the Drive's name in Newsreader 500.
+struct Wordmark: View {
+    let name: String
+    var size: CGFloat = 17
+
+    var body: some View {
+        HStack(spacing: size * 0.45) {
+            RoundedRectangle(cornerRadius: 2, style: .continuous)
+                .fill(Brand.accent)
+                .frame(width: size * 0.6, height: size * 0.6)
+            Text(name)
+                .font(.serif(size, .medium))
                 .lineLimit(1)
         }
         .accessibilityElement(children: .combine)
