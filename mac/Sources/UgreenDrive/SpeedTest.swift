@@ -25,6 +25,14 @@ final class SpeedTest: ObservableObject {
     @Published private(set) var phase: Phase = .idle
     @Published private(set) var result: Result?
 
+    #if DEBUG
+    /// PreviewRenderer: show the section in this state.
+    func preview(_ phase: Phase, result: Result?) {
+        self.phase = phase
+        self.result = result
+    }
+    #endif
+
     var running: Bool {
         if case .running = phase { return true }
         return false

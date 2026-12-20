@@ -53,6 +53,20 @@ enum PreviewRenderer {
             }
             render(MenuView(drive: drive), to: dir.appendingPathComponent("backup-menu-\(name)-dark.png"), dark: true)
         }
+        let speed: [(String, SpeedTest.Phase, SpeedTest.Result?)] = [
+            ("before", .idle, nil),
+            ("running", .running("Writing a 128 MB file…", 0.55), nil),
+            ("after", .idle, .init(download: 94.2, upload: 61.8, smallFiles: 7.4, at: Date())),
+        ]
+        for (name, phase, result) in speed {
+            let drive = scenarios().first { $0.0 == "connected" }!.1
+            drive.speedTest.preview(phase, result: result)
+            for dark in [true, false] {
+                render(SpeedTestSection(drive: drive, test: drive.speedTest).padding(20).frame(width: 440)
+                        .background(Brand.background).foregroundStyle(Brand.foreground),
+                       to: dir.appendingPathComponent("speedtest-\(name)-\(dark ? "dark" : "light").png"), dark: dark)
+            }
+        }
         let setup = scenarios().first { $0.0 == "setup" }!.1
         render(MainWindowView(drive: setup), to: dir.appendingPathComponent("window-setup-dark.png"), dark: true)
         render(HelpView(drive: help), to: dir.appendingPathComponent("help-dark.png"), dark: true)
