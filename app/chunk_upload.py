@@ -257,10 +257,18 @@ def status(upload_id: str, *, username: str, uid: int) -> dict[str, Any]:
         "name": meta["name"],
         "path": meta["path"],
         "received": got,
-        "bytes_received": sum(
-            _chunk_path(upload_id, i).stat().st_size for i in got if _chunk_path(upload_id, i).is_file()
-        ),
+        # From the session, not stat(): the staging folder is root-only (a stat there
+        # without as_root failed with EACCES while another thread wrote as the user,
+        # and the browser then dropped its resume), and in-place sessions keep only
+        # empty markers there, so stat() undercounted them as 0 bytes.
+        "bytes_received": sum(_chunk_len(meta, i) for i in got),
     }
+
+
+def _chunk_len(meta: dict[str, Any], index: int) -> int:
+    """Bytes in chunk ``index`` of a session (the last one may be short)."""
+    cs, size = int(meta["chunk_size"]), int(meta["size"])
+    return max(0, min(cs, size - index * cs))
 
 
 def write_chunk(
