@@ -68,6 +68,20 @@ if ! defaults read "$BUNDLE_ID" serverURL >/dev/null 2>&1; then
   defaults write "$BUNDLE_ID" serverURL "$UGD_SERVER"
 fi
 
+# Put the app's bundled ugd on the PATH. A link into the app keeps it current when the
+# app updates itself. A real ugd file there (from cli/install.sh) is left alone.
+BIN="$HOME/.local/bin"
+UGD_LINK=""
+if [ ! -e "$BIN/ugd" ] || [ -L "$BIN/ugd" ]; then
+  mkdir -p "$BIN" && ln -sf "$DEST/$APP_NAME/Contents/MacOS/ugd" "$BIN/ugd" && UGD_LINK=1
+fi
+
 open "$DEST/$APP_NAME"
 printf '\nInstalled %s in %s.\n' "$APP_NAME" "$DEST"
+if [ -n "$UGD_LINK" ]; then
+  case ":$PATH:" in
+    *":$BIN:"*) printf 'The ugd command is ready in Terminal.\n' ;;
+    *) printf 'The ugd command is in %s. Add it to your PATH:\n  echo '\''export PATH="$HOME/.local/bin:$PATH"'\'' >> ~/.zshrc\n' "$BIN" ;;
+  esac
+fi
 printf 'Click Sign in in the Ugreen Drive window and sign in with your NAS account.\n'
