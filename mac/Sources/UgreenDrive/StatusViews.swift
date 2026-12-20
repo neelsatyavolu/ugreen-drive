@@ -86,11 +86,11 @@ struct StatusRow: View {
     var body: some View {
         StatusTile(symbol: symbol, title: title, tone: tone) {
             Text(value)
-                .font(valueIsData ? .mono(12.5, .medium) : .sans(13, .medium))
+                .font(valueIsData ? .mono(12.5, .medium) : .lexend(13, .medium))
                 .foregroundStyle(tone == .problem ? Brand.danger : Brand.foreground)
                 .lineLimit(1)
             Text(detail)
-                .font(.sans(10.5))
+                .font(.lexend(10.5))
                 .foregroundStyle(Brand.muted)
                 .lineLimit(2)
                 .truncationMode(.middle)
@@ -110,7 +110,7 @@ struct StatusTile<Content: View>: View {
         VStack(alignment: .leading, spacing: 3) {
             HStack(spacing: 5) {
                 Image(systemName: symbol).font(.system(size: 9.5, weight: .semibold))
-                Text(title.uppercased()).font(.sans(9.5, .medium)).tracking(0.9)
+                Text(title.uppercased()).font(.lexend(9.5, .medium)).tracking(0.9)
                 Spacer(minLength: 4)
                 Circle().fill(tone.color).frame(width: 6, height: 6)
             }
@@ -133,7 +133,7 @@ private struct StartAtLoginTile: View {
         StatusTile(symbol: "power", title: "Login", tone: drive.startsAtLogin ? .ok : .idle) {
             HStack {
                 Text(drive.startsAtLogin ? "Starts at login" : "Manual start")
-                    .font(.sans(13, .medium))
+                    .font(.lexend(13, .medium))
                     .lineLimit(1)
                 Spacer(minLength: 4)
                 Toggle("", isOn: Binding(get: { drive.startsAtLogin }, set: { drive.setStartsAtLogin($0) }))
@@ -142,7 +142,7 @@ private struct StartAtLoginTile: View {
                     .labelsHidden()
                     .tint(Brand.fill)
             }
-            Text("Reconnects on restart").font(.sans(10.5)).foregroundStyle(Brand.muted).lineLimit(1)
+            Text("Reconnects on restart").font(.lexend(10.5)).foregroundStyle(Brand.muted).lineLimit(1)
         }
     }
 }
@@ -196,10 +196,10 @@ private struct ShareRow: View {
                     .font(.system(size: 12, weight: .medium))
                     .foregroundStyle(share.locked ? Brand.muted : Brand.accent)
                     .frame(width: 18)
-                Text(share.name).font(.sans(12.5)).lineLimit(1)
+                Text(share.name).font(.lexend(12.5)).lineLimit(1)
                 Spacer()
                 if share.locked {
-                    Text("Unlock").font(.sans(11.5, .semibold)).foregroundStyle(Brand.accent)
+                    Text("Unlock").font(.lexend(11.5, .semibold)).foregroundStyle(Brand.accent)
                 } else if share.encrypted, let relocks = share.relocksAt {
                     Text("until \(Formatting.time(relocks))").font(.mono(10.5)).foregroundStyle(Brand.muted)
                 } else if !share.canWrite {
@@ -239,7 +239,7 @@ private struct Tag: View {
 
     var body: some View {
         Text(text.uppercased())
-            .font(.sans(9, .medium))
+            .font(.lexend(9, .medium))
             .tracking(0.8)
             .foregroundStyle(Brand.muted)
             .padding(.horizontal, 5)
@@ -283,7 +283,7 @@ private struct TransferRow: View {
                 Image(systemName: icon)
                     .font(.system(size: 11, weight: .semibold))
                     .foregroundStyle(tint)
-                Text(transfer.name).font(.sans(12.5, .medium)).lineLimit(1).truncationMode(.middle)
+                Text(transfer.name).font(.lexend(12.5, .medium)).lineLimit(1).truncationMode(.middle)
                 Spacer(minLength: 6)
                 Text(stateText).font(.mono(11, .medium)).foregroundStyle(tint)
             }
@@ -295,7 +295,7 @@ private struct TransferRow: View {
             }
             .frame(height: 3)
             Text(detail)
-                .font(transfer.state == .failed ? .sans(11) : .mono(10.5))
+                .font(transfer.state == .failed ? .lexend(11) : .mono(10.5))
                 .foregroundStyle(transfer.state == .failed ? Brand.danger : Brand.muted)
                 .lineLimit(2)
                 .truncationMode(.middle)

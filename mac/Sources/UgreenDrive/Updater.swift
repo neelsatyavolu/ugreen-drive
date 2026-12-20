@@ -306,7 +306,7 @@ struct UpdateButton: View {
                     } else {
                         Image(systemName: "arrow.down.circle.fill").font(.system(size: 11, weight: .semibold))
                     }
-                    Text(label).font(.sans(11.5, .semibold))
+                    Text(label).font(.lexend(11.5, .semibold))
                 }
                 .foregroundStyle(Brand.onBrand)
                 .padding(.horizontal, 9)
@@ -348,8 +348,8 @@ struct UpdateSetting: View {
                 .foregroundStyle(Brand.muted)
                 .frame(width: 18)
             VStack(alignment: .leading, spacing: 2) {
-                Text("Update automatically").font(.sans(12.5, .medium))
-                Text(updater.summary).font(.sans(11)).foregroundStyle(stateColor)
+                Text("Update automatically").font(.lexend(12.5, .medium))
+                Text(updater.summary).font(.lexend(11)).foregroundStyle(stateColor)
                     .fixedSize(horizontal: false, vertical: true)
                 Button("Check now") { Task { await updater.check(manual: true) } }
                     .buttonStyle(LinkButtonStyle(tint: Brand.accent))

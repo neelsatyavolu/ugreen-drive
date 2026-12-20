@@ -3,7 +3,7 @@ import SwiftUI
 
 /// The InFocus Drive design with blue in place of green (same tokens as the
 /// Drive web app): blue fills with soft white text, light blue for small marks
-/// and icons, Geist for everything people read (headings included), Geist Mono
+/// and icons, Lexend for everything people read (headings included), Geist Mono
 /// for data, one 6px radius, flat square panels with hairline borders.
 enum Brand {
     static let radius: CGFloat = 6
@@ -24,9 +24,9 @@ enum Brand {
     static let foreground = Color.dynamic(dark: .hsl(220, 14, 93), light: .hsl(220, 6, 6))
     static let muted = Color.dynamic(dark: .hsl(220, 6, 66), light: .hsl(220, 5, 34))
 
-    /// Registers the bundled Geist and Geist Mono (SIL OFL) for this process.
+    /// Registers the bundled Lexend and Geist Mono (SIL OFL) for this process.
     static func registerFonts() {
-        for name in ["Geist", "GeistMono"] {
+        for name in ["Lexend", "GeistMono"] {
             if let url = Bundle.main.url(forResource: name, withExtension: "ttf", subdirectory: "Fonts") {
                 CTFontManagerRegisterFontsForURL(url as CFURL, .process, nil)
             }
@@ -35,9 +35,9 @@ enum Brand {
 }
 
 extension Font {
-    /// Geist for everything people read: headings, buttons, forms and UI copy.
-    static func sans(_ size: CGFloat, _ weight: Font.Weight = .regular) -> Font {
-        .custom("Geist", size: size).weight(weight)
+    /// Lexend for everything people read: headings, buttons, forms and UI copy.
+    static func lexend(_ size: CGFloat, _ weight: Font.Weight = .regular) -> Font {
+        .custom("Lexend", size: size).weight(weight)
     }
 
     /// Geist Mono for data only: sizes, speeds, paths, versions.
@@ -91,7 +91,7 @@ struct PrimaryButtonStyle: ButtonStyle {
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.sans(13, .semibold))
+            .font(.lexend(13, .semibold))
             .foregroundStyle(Brand.onBrand)
             .frame(maxWidth: .infinity, minHeight: 32)
             .background(configuration.isPressed ? Brand.fillHover : Brand.fill,
@@ -107,7 +107,7 @@ struct SecondaryButtonStyle: ButtonStyle {
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.sans(13, .medium))
+            .font(.lexend(13, .medium))
             .foregroundStyle(tint)
             .frame(maxWidth: .infinity, minHeight: 32)
             .background(configuration.isPressed ? Brand.secondary : Color.clear,
@@ -123,7 +123,7 @@ struct LinkButtonStyle: ButtonStyle {
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.sans(12, .medium))
+            .font(.lexend(12, .medium))
             .foregroundStyle(configuration.isPressed ? Brand.foreground : tint)
             .contentShape(Rectangle())
     }
@@ -135,20 +135,20 @@ struct SectionLabel: View {
 
     var body: some View {
         Text(text.uppercased())
-            .font(.sans(10, .medium))
+            .font(.lexend(10, .medium))
             .tracking(1.2)
             .foregroundStyle(Brand.muted)
     }
 }
 
-/// The wordmark: the Drive's name in Geist semibold, where InFocus shows its logo.
+/// The wordmark: the Drive's name in Lexend semibold, where InFocus shows its logo.
 struct Wordmark: View {
     let name: String
     var size: CGFloat = 15
 
     var body: some View {
         Text(name)
-            .font(.sans(size, .semibold))
+            .font(.lexend(size, .semibold))
             .tracking(-size * 0.015)
             .lineLimit(1)
             .accessibilityLabel(name)

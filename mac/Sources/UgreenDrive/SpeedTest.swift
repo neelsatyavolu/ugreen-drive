@@ -159,10 +159,10 @@ struct SpeedTestSection: View {
             VStack(alignment: .leading, spacing: 10) {
                 switch test.phase {
                 case .running(let step, let progress):
-                    Text(step).font(.sans(12))
+                    Text(step).font(.lexend(12))
                     ProgressView(value: progress).tint(Brand.fill)
                 case .failed(let reason):
-                    Text(reason).font(.sans(12)).foregroundStyle(Brand.danger)
+                    Text(reason).font(.lexend(12)).foregroundStyle(Brand.danger)
                         .fixedSize(horizontal: false, vertical: true)
                 case .idle:
                     EmptyView()
@@ -175,7 +175,7 @@ struct SpeedTestSection: View {
                     }
                 }
                 Text(footnote)
-                    .font(.sans(10.5))
+                    .font(.lexend(10.5))
                     .foregroundStyle(Brand.muted)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -201,7 +201,7 @@ private struct SpeedTile: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(title.uppercased()).font(.sans(9.5, .medium)).tracking(0.9).foregroundStyle(Brand.muted)
+            Text(title.uppercased()).font(.lexend(9.5, .medium)).tracking(0.9).foregroundStyle(Brand.muted)
             HStack(alignment: .firstTextBaseline, spacing: 3) {
                 Text(value).font(.mono(18, .medium)).lineLimit(1).fixedSize()
                 Text(unit).font(.mono(10.5)).foregroundStyle(Brand.muted).lineLimit(1).minimumScaleFactor(0.7)

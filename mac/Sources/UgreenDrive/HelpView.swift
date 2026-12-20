@@ -63,7 +63,7 @@ struct HelpView: View {
     private var header: some View {
         HStack(alignment: .center, spacing: 10) {
             VStack(alignment: .leading, spacing: 2) {
-                Text("\(drive.driveName) for Mac — Help").font(.sans(20, .semibold)).tracking(-0.4)
+                Text("\(drive.driveName) for Mac — Help").font(.lexend(20, .semibold)).tracking(-0.4)
                 Text("Version \(DriveController.appVersion)").font(.mono(11)).foregroundStyle(Brand.muted)
             }
             Spacer()
@@ -92,7 +92,7 @@ struct HelpView: View {
                     .buttonStyle(SecondaryButtonStyle())
             }
             Text("Diagnostics never include your sign-in token or passwords. Paste them when you ask for help.")
-                .font(.sans(11))
+                .font(.lexend(11))
                 .foregroundStyle(Brand.muted)
         }
     }
@@ -114,7 +114,7 @@ private struct HelpSection<Content: View>: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text(title).font(.sans(15, .semibold)).tracking(-0.2)
+            Text(title).font(.lexend(15, .semibold)).tracking(-0.2)
             VStack(alignment: .leading, spacing: 10) { content }
         }
     }
@@ -137,7 +137,7 @@ private struct NumberedStep: View {
                 .frame(width: 20, height: 20)
                 .background(Brand.fill, in: Circle())
                 .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 4 }
-            Text(text).font(.sans(12.5)).fixedSize(horizontal: false, vertical: true)
+            Text(text).font(.lexend(12.5)).fixedSize(horizontal: false, vertical: true)
         }
     }
 }
@@ -157,7 +157,7 @@ private struct Bullet: View {
                 .font(.system(size: 12, weight: .medium))
                 .foregroundStyle(Brand.accent)
                 .frame(width: 18)
-            Text(text).font(.sans(12.5)).fixedSize(horizontal: false, vertical: true)
+            Text(text).font(.lexend(12.5)).fixedSize(horizontal: false, vertical: true)
         }
     }
 }
@@ -176,7 +176,7 @@ private struct FAQItem: View {
         VStack(alignment: .leading, spacing: 0) {
             Button { withAnimation(.easeOut(duration: 0.15)) { open.toggle() } } label: {
                 HStack {
-                    Text(question).font(.sans(12.5, .medium))
+                    Text(question).font(.lexend(12.5, .medium))
                     Spacer()
                     Image(systemName: "chevron.down")
                         .font(.system(size: 10, weight: .semibold))
@@ -190,7 +190,7 @@ private struct FAQItem: View {
             .buttonStyle(.plain)
             if open {
                 Text(answer)
-                    .font(.sans(12))
+                    .font(.lexend(12))
                     .foregroundStyle(Brand.muted)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.horizontal, 12)

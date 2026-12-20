@@ -46,7 +46,7 @@ struct MainWindowView: View {
             VStack(alignment: .leading, spacing: 1) {
                 Wordmark(name: drive.driveName, size: 17)
                 Text(drive.hasServer ? drive.serverHost : "Your Drive, in Finder")
-                    .font(.sans(11.5))
+                    .font(.lexend(11.5))
                     .foregroundStyle(Brand.muted)
             }
             Spacer()
@@ -109,7 +109,7 @@ struct SettingsSection: View {
                 .fixedSize()
             }
             .buttonStyle(LinkButtonStyle())
-            .font(.sans(12, .medium))
+            .font(.lexend(12, .medium))
             .padding(.top, 2)
         }
     }
@@ -128,8 +128,8 @@ private struct SettingToggle: View {
                 .foregroundStyle(Brand.muted)
                 .frame(width: 18)
             VStack(alignment: .leading, spacing: 1) {
-                Text(title).font(.sans(12.5, .medium))
-                Text(detail).font(.sans(11)).foregroundStyle(Brand.muted)
+                Text(title).font(.lexend(12.5, .medium))
+                Text(detail).font(.lexend(11)).foregroundStyle(Brand.muted)
                     .fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 8)

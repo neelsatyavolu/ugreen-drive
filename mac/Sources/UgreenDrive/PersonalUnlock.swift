@@ -116,7 +116,7 @@ struct UnlockView: View {
                 UnlockForm(unlock: unlock) { closeWindow() }
             } else {
                 Text("Choose a locked folder in the Drive menu.")
-                    .font(.sans(12.5))
+                    .font(.lexend(12.5))
                     .foregroundStyle(Brand.muted)
                     .padding(28)
             }
@@ -145,8 +145,8 @@ struct UnlockForm: View {
                 .frame(width: 40, height: 40)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(unlock.done ? "\(unlock.owner) is unlocked" : "Unlock \(unlock.owner)")
-                        .font(.sans(17, .semibold)).tracking(-0.3)
-                    Text(subtitle).font(.sans(12)).foregroundStyle(Brand.muted)
+                        .font(.lexend(17, .semibold)).tracking(-0.3)
+                    Text(subtitle).font(.lexend(12)).foregroundStyle(Brand.muted)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
@@ -240,7 +240,7 @@ struct UnlockForm: View {
     private func secretField(_ placeholder: String) -> some View {
         SecureField(placeholder, text: $secret)
             .textFieldStyle(.plain)
-            .font(.sans(13))
+            .font(.lexend(13))
             .modifier(FieldChrome())
             .focused($focused)
             .onSubmit(submit)

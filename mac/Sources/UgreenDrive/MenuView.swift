@@ -56,7 +56,7 @@ struct StatePill: View {
         let (text, tone) = drive.summary
         HStack(spacing: 6) {
             Circle().fill(tone.color).frame(width: 6, height: 6)
-            Text(text).font(.sans(11, .medium))
+            Text(text).font(.lexend(11, .medium))
         }
         .foregroundStyle(tone == .idle ? Brand.muted : tone.color)
         .padding(.horizontal, 8)
@@ -119,9 +119,9 @@ struct HeroCard: View {
                 }
                 .frame(width: 40, height: 40)
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(title).font(.sans(15, .semibold)).tracking(-0.2)
+                    Text(title).font(.lexend(15, .semibold)).tracking(-0.2)
                     Text(subtitle)
-                        .font(subtitleIsData ? .mono(11) : .sans(12))
+                        .font(subtitleIsData ? .mono(11) : .lexend(12))
                         .foregroundStyle(failed ? Brand.danger : Brand.muted)
                         .lineLimit(3)
                         .fixedSize(horizontal: false, vertical: true)
@@ -210,7 +210,7 @@ struct Banner: View {
     var body: some View {
         HStack(alignment: .top, spacing: 8) {
             Image(systemName: "exclamationmark.circle").foregroundStyle(Brand.danger)
-            Text(text).font(.sans(12)).fixedSize(horizontal: false, vertical: true)
+            Text(text).font(.lexend(12)).fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
         }
         .padding(10)
@@ -228,10 +228,10 @@ struct Onboarding: View {
             StepMarkers(current: 0)
             VStack(alignment: .leading, spacing: 6) {
                 Text("Your Drive, in Finder.")
-                    .font(.sans(20, .semibold))
+                    .font(.lexend(20, .semibold))
                     .tracking(-0.4)
                 Text("Browse, open and save files on your Ugreen NAS like any folder on your Mac. You sign in with your NAS account.")
-                    .font(.sans(12.5))
+                    .font(.lexend(12.5))
                     .foregroundStyle(Brand.muted)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -268,7 +268,7 @@ private struct StepMarkers: View {
                         .frame(width: 18, height: 18)
                         .background(index == current ? Brand.fill : Brand.secondary, in: Circle())
                     Text(step)
-                        .font(.sans(11, index == current ? .semibold : .regular))
+                        .font(.lexend(11, index == current ? .semibold : .regular))
                         .lineLimit(1)
                         .fixedSize()
                         .foregroundStyle(index == current ? Brand.foreground : Brand.muted)
@@ -314,7 +314,7 @@ private struct MenuFooter: View {
                     }
                 } label: {
                     Label("Account", systemImage: "person.crop.circle")
-                        .font(.sans(12, .medium))
+                        .font(.lexend(12, .medium))
                 }
                 .menuStyle(.borderlessButton)
                 .menuIndicator(.hidden)
