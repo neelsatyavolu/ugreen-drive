@@ -118,15 +118,17 @@ test('repeated stalls terminate after three attempts and preserve resume data', 
   assert.equal(h.timers.size, 0);
 });
 
+const retryDelay = attempt => Math.min(15000, 300 * 2 ** (attempt - 1));
+
 test('exhausted retries abort sibling requests and never complete the file', async () => {
   const h = setup();
   const upload = h.start();
   const failure = assert.rejects(upload.promise, /Chunk 0 failed/);
   await h.flush();
-  for (let attempt = 1; attempt <= 3; attempt++) {
+  for (let attempt = 1; attempt <= 8; attempt++) {
     h.requests.at(attempt === 1 ? 0 : -1).finish(503);
     await h.flush();
-    await h.advance(300 * attempt);
+    await h.advance(retryDelay(attempt));
   }
   await failure;
   assert.equal(h.requests[1].aborted, true);
@@ -206,4 +208,32 @@ test('a piece that fails on the second connection retries over XHR', async () =>
   h.requests[1].finish();
   await upload.promise;
   assert.equal(h.calls.filter(url => url.includes('/complete')).length, 1);
+});
+
+test('a busy tunnel (502/503) or a dropped connection is retried past three tries', async () => {
+  const h = setup(1);
+  const upload = h.start();
+  await h.flush();
+  for (let attempt = 1; attempt <= 5; attempt++) {
+    const req = h.requests.at(-1);
+    if (attempt % 2) req.finish(502); else { req.emit('error'); req.emit('loadend'); }
+    await h.flush();
+    await h.advance(retryDelay(attempt));
+  }
+  assert.equal(h.requests.length, 6);
+  h.requests.at(-1).finish();
+  await upload.promise;
+  assert.equal(h.calls.filter(url => url.includes('/complete')).length, 1);
+  assert.equal(h.timers.size, 0);
+});
+
+test('a refusal (4xx) is not retried', async () => {
+  const h = setup(1);
+  const upload = h.start();
+  const failure = assert.rejects(upload.promise, /Chunk 0 failed/);
+  await h.flush();
+  h.requests[0].finish(400);
+  await failure;
+  assert.equal(h.requests.length, 1);
+  assert.equal(h.storage.size, 1, 'resume data is kept');
 });
