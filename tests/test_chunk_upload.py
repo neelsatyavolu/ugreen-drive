@@ -247,3 +247,24 @@ def test_session_folder_reads_run_as_root(staging, monkeypatch):
     assert chunk_upload.peek_session(upload_id)["name"] == "big.rar"
     assert chunk_upload.received_indices(upload_id) == []
     assert chunk_upload.cleanup_expired() == 0
+
+
+def test_status_counts_bytes_without_touching_staging_files(staging, monkeypatch):
+    """status() must not stat chunk files: the staging folder is root-only, and an
+    in-place session keeps only empty markers there. bytes_received comes from the
+    session's chunk sizes (the last chunk is short)."""
+    session = chunk_upload.create_session(
+        username="st10001", uid=1067, gid=10, share="~st10001",
+        rel_dir="EGLLFACT", filename="big.rar", size=70 * 1024 * 1024,
+        chunk_size=32 * 1024 * 1024,
+    )
+    upload_id = session["upload_id"]
+    monkeypatch.setattr(chunk_upload, "received_indices", lambda _uid: [0, 2])
+
+    def no_stat(self, *a, **k):
+        raise PermissionError(13, "Permission denied", str(self))
+
+    monkeypatch.setattr(Path, "stat", no_stat)
+    st = chunk_upload.status(upload_id, username="st10001", uid=1067)
+    assert st["received"] == [0, 2]
+    assert st["bytes_received"] == 32 * 1024 * 1024 + 6 * 1024 * 1024
