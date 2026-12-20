@@ -66,6 +66,7 @@ type FS struct {
 	waiting    map[string]*waiter // new empty files waiting out PendingGrace
 	readSlots  chan struct{}      // downloads all reads share (totalReadStreams)
 	blocks     *blockCache        // small reads (see blocks.go)
+	quota      cachedQuota        // the root's capacity (see quota.go)
 
 	sharesTTL, listTTL, listStale time.Duration // the constants; tests shorten them
 }
