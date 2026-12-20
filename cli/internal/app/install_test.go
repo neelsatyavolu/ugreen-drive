@@ -98,6 +98,7 @@ func TestInstallRejectsBadInput(t *testing.T) {
 		{"install", "-oProxyCommand=x"},
 		{"install", "nas", "--public-url", "http://drive.example.com"},
 		{"install", "nas", "--name", "it's"},
+		{"install", "nas", "--ugos-url", "http://ugos.example.com"},
 		{"install", "nas"}, // a token without --public-url
 	} {
 		if code := h.run(args...); code != ExitUsage {
@@ -135,7 +136,7 @@ func TestRemoteScriptWritesComposeAndEnv(t *testing.T) {
 	}
 	cmd := exec.Command("sh", "-c", installRemote, "ugd-install", "mode=install",
 		"path=/volume1/docker/ugreen-drive", "image=example/drive:1", "public_url=https://drive.example.com",
-		"name=Family Drive", "tz=UTC")
+		"ugos_url=https://ugos.example.com/", "name=Family Drive", "tz=UTC")
 	cmd.Env = append(os.Environ(), "UGD_ROOT="+root, "PATH="+bin+":"+os.Getenv("PATH"))
 	cmd.Stdin = strings.NewReader("eyJfake\n")
 	out, err := cmd.CombinedOutput()
@@ -155,7 +156,7 @@ func TestRemoteScriptWritesComposeAndEnv(t *testing.T) {
 	}
 	envPath := filepath.Join(root, "volume1/docker/ugreen-drive/.env")
 	env, _ := os.ReadFile(envPath)
-	for _, want := range []string{"DRIVE_NAME='Family Drive'", "TUNNEL_TOKEN='eyJfake'", "PUBLIC_BASE_URL='https://drive.example.com'", "SETUP_DONE='1'"} {
+	for _, want := range []string{"DRIVE_NAME='Family Drive'", "TUNNEL_TOKEN='eyJfake'", "PUBLIC_BASE_URL='https://drive.example.com'", "SETUP_DONE='1'", "UGOS_ADMIN_PATH='https://ugos.example.com/'"} {
 		if !strings.Contains(string(env), want) {
 			t.Errorf(".env missing %q:\n%s", want, env)
 		}

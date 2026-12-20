@@ -48,6 +48,7 @@ type installOptions struct {
 	path        string
 	image       string
 	publicURL   string
+	ugosURL     string
 	name        string
 	tz          string
 	tunnelToken string
@@ -73,7 +74,7 @@ type installResult struct {
 	FailedStep string        `json:"failed_step,omitempty"`
 }
 
-const installUsage = "install [USER@]HOST [--public-url URL] [--tunnel-token-cmd CMD] [--password-cmd CMD] [--name NAME] [--tz ZONE] [--path DIR] [--check]"
+const installUsage = "install [USER@]HOST [--public-url URL] [--tunnel-token-cmd CMD] [--password-cmd CMD] [--name NAME] [--ugos-url URL] [--tz ZONE] [--path DIR] [--check]"
 
 func cmdInstall(ctx context.Context, r *runner, args []string) error {
 	opts, err := r.parseInstall(args)
@@ -106,6 +107,7 @@ func (r *runner) parseInstall(args []string) (installOptions, error) {
 	fs.StringVar(&o.path, "path", defaultProjectPath, "project folder on the NAS")
 	fs.StringVar(&o.image, "image", defaultImage, "container image")
 	fs.StringVar(&o.publicURL, "public-url", "", "public https address (Cloudflare Tunnel hostname)")
+	fs.StringVar(&o.ugosURL, "ugos-url", "", "public https address of the UGOS web interface, for the admin link")
 	fs.StringVar(&o.name, "name", "", "drive name shown in the browser")
 	fs.StringVar(&o.tz, "tz", "", "time zone, e.g. America/Los_Angeles (default: this computer's)")
 	tokenCmd := fs.String("tunnel-token-cmd", "", "command that prints the Cloudflare Tunnel token or install command")
@@ -129,6 +131,13 @@ func (r *runner) parseInstall(args []string) (installOptions, error) {
 			return o, usagef("--public-url must look like https://drive.example.com")
 		}
 		o.publicURL = "https://" + u.Host
+	}
+	if o.ugosURL != "" {
+		u, perr := url.Parse(o.ugosURL)
+		if perr != nil || u.Scheme != "https" || u.Host == "" {
+			return o, usagef("--ugos-url must look like https://ugos.example.com")
+		}
+		o.ugosURL = "https://" + u.Host + "/"
 	}
 	if o.tz == "" {
 		o.tz = localZone(r.env.Getenv)
@@ -208,7 +217,7 @@ func remoteCommand(o installOptions) string {
 	}
 	args := []string{
 		"mode=" + mode, "path=" + o.path, "image=" + o.image,
-		"public_url=" + o.publicURL, "name=" + o.name, "tz=" + o.tz,
+		"public_url=" + o.publicURL, "ugos_url=" + o.ugosURL, "name=" + o.name, "tz=" + o.tz,
 	}
 	quoted := make([]string, len(args))
 	for i, a := range args {
