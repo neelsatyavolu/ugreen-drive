@@ -18,7 +18,7 @@ This repo is public and MIT. Every commit, message, branch, issue and PR is worl
 - Keep the existing hardening: session-secret strength check, NAS sign-in lockouts and OTP caps, cross-site write blocking, the inline-preview allowlist and sandbox CSP, symlink checks.
 - Google and email sign-in only work for emails an admin linked in Settings → People. Don't add domain-wide or name-matching fallbacks.
 - `/api/admin/*` requires a NAS administrator (`shares.is_nas_admin`).
-- Setup must stay "paste the compose file, deploy, sign in". New options go in Settings (`runtime_settings.EDITABLE_FIELDS`) with an env default, never as required env.
+- Setup must stay "paste the compose file, deploy, sign in, follow the setup page". New options go in Settings (`runtime_settings.EDITABLE_FIELDS`) with an env default, never as required env or extra compose services.
 
 ## Key paths
 
@@ -32,13 +32,15 @@ app/fsops.py             Path-safe file operations as the NAS user
 app/ugos_api.py          UGOS login API (password, 2FA) and personal-folder calls
 app/email_auth.py        Email-code sign-in (Resend)
 app/cli_tokens.py        Mac app / `ugd` sign-ins: PKCE codes and hashed bearer tokens
-app/static/              index.html, app.js, api.js, settings.js, viewer.js, player.js, share.*
+app/tunnel.py            Runs cloudflared from the saved tunnel token (main process only)
+app/recycle_purge.py     Daily purge of old #recycle entries in every shared folder
+app/static/              index.html, app.js, api.js, settings.js, setup.js (first-run), viewer.js, player.js, share.*
 docker/nginx.conf.template  nginx inside the image; __WEB_PORT__ filled by the entrypoint
 scripts/entrypoint.sh    Starts nginx, the app and upload workers; watchdog
 scripts/dev_server.py    Local UI preview with sample files and a fake sign-in
 docker-compose.yml       What users paste into UGOS → Docker → Project
 cli/                     `ugd` (Go): sign-in, file commands, the WebDAV helper Finder mounts
-mac/                     Ugreen Drive.app (SwiftUI): build.sh, sign-release.sh; docs/MAC-APP.md
+mac/                     Ugreen Drive.app (SwiftUI): Finder volume, Mac backup; build.sh, sign-release.sh; docs/MAC-APP.md
 ```
 
 ## UX rules

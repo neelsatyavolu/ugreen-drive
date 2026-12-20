@@ -3,6 +3,8 @@
  * Every call throws ApiError on failure so callers can branch on status.
  */
 
+import { newTransfer, usesSecondConnection } from "./bulk.js?v=20261129-review";
+
 export class ApiError extends Error {
   constructor(message, status) {
     super(message);
@@ -126,6 +128,16 @@ export function getAdminSettings() {
   return request("/api/admin/settings", { skipShareHeader: true });
 }
 
+/** First-run setup status: name, addresses, tunnel state (NAS administrators only). */
+export function getSetup() {
+  return request("/api/admin/setup", { skipShareHeader: true });
+}
+
+/** Ask the NAS to fetch its own public address and confirm it reaches this drive. */
+export function checkSetup() {
+  return request("/api/admin/setup/check", { method: "POST", skipShareHeader: true });
+}
+
 export function saveAdminSettings(body) {
   return request("/api/admin/settings", {
     method: "PUT",
@@ -240,6 +252,16 @@ export function emptyRecycle() {
   return request("/api/recycle/empty", { method: "POST" });
 }
 
+/** Recycle auto-delete period for every shared folder: `{ days, choices }` (0 = never). */
+export function getRecycleSettings() {
+  return request("/api/recycle/settings");
+}
+
+/** Set the Recycle auto-delete period (NAS admins). */
+export function setRecycleSettings(days) {
+  return request("/api/recycle/settings", { method: "POST", body: form({ days: String(days) }) });
+}
+
 export function logout() {
   return request("/auth/logout", { method: "POST" });
 }
@@ -344,7 +366,13 @@ function zeroBlob(size) {
  * Upload one speed-test piece (≤32MB) with progress.
  * @returns {{ promise: Promise<{ received: number }>, abort: () => void }}
  */
-export function speedtestUploadPiece(size, onProgress) {
+export function speedtestUploadPiece(size, onProgress, transfer = null) {
+  if (transfer) {
+    const piece = sendPieceOnSecondConnection(transfer, "POST", "/api/speedtest/upload", zeroBlob(size), {
+      "Content-Type": "application/octet-stream",
+    });
+    return { promise: piece.promise.then((body) => (onProgress?.(size, size), body)), abort: piece.abort };
+  }
   const xhr = new XMLHttpRequest();
   const body = zeroBlob(size);
   let settled = false;
@@ -431,13 +459,14 @@ export function speedtestUploadMulti(totalBytes, onProgress) {
   const aborts = [];
   let cancelled = false;
   let loadedTotal = 0;
+  const transfer = newTransfer();
   const pieceLoaded = pieces.map(() => 0);
 
   const promise = (async () => {
     const t0 = performance.now();
     let next = 0;
 
-    async function worker() {
+    async function worker(stream) {
       while (!cancelled) {
         const i = next;
         next += 1;
@@ -451,7 +480,7 @@ export function speedtestUploadMulti(totalBytes, onProgress) {
               pieceLoaded[i] = loaded;
               loadedTotal = pieceLoaded.reduce((a, b) => a + b, 0);
               onProgress?.(Math.min(1, loadedTotal / totalBytes));
-            });
+            }, usesSecondConnection(stream) && attempt === 1 ? transfer : null);
             aborts.push(abort);
             await p;
             pieceLoaded[i] = size;
@@ -469,7 +498,7 @@ export function speedtestUploadMulti(totalBytes, onProgress) {
       }
     }
 
-    const workers = Array.from({ length: Math.min(SPEEDTEST_STREAMS, pieces.length) }, () => worker());
+    const workers = Array.from({ length: Math.min(SPEEDTEST_STREAMS, pieces.length) }, (_, i) => worker(i));
     await Promise.all(workers);
     const sec = (performance.now() - t0) / 1000;
     return { bytes: totalBytes, sec, mbps: (totalBytes * 8) / sec / 1e6 };
@@ -500,14 +529,12 @@ export async function speedtestDownloadMulti(totalBytes, onProgress) {
   const base = Math.floor(totalBytes / streams);
   const sizes = Array.from({ length: streams }, (_, i) => (i === streams - 1 ? totalBytes - base * (streams - 1) : base));
   const received = sizes.map(() => 0);
+  const transfer = newTransfer();
   const t0 = performance.now();
 
   await Promise.all(
     sizes.map(async (size, i) => {
-      const res = await fetch(speedtestDownloadUrl(size), {
-        credentials: "same-origin",
-        cache: "no-store",
-      });
+      const res = await transfer.fetch(speedtestDownloadUrl(size), { cache: "no-store" }, usesSecondConnection(i));
       if (!res.ok) {
         let detail = res.statusText || `Download stream failed (${res.status})`;
         try {
@@ -649,10 +676,64 @@ function parseXhrError(xhr, fallback) {
 }
 
 /**
+ * Send one upload piece on the transfer's second (cookie-less) connection;
+ * see bulk.js. fetch has no upload-progress event, so the caller counts the
+ * piece when it finishes, and retries a failed one on the XHR path, which can
+ * tell a slow piece from a stalled one. Times out after 60 s plus 128 KiB/s,
+ * counted until the Drive's answer has been read.
+ * @returns {{ promise: Promise<object>, abort: () => void }}
+ */
+function sendPieceOnSecondConnection(transfer, method, url, blob, headers) {
+  const controller = new AbortController();
+  let timedOut = false;
+  const timer = setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, 60 * 1000 + (blob.size / (128 * 1024)) * 1000);
+  const failed = () => {
+    if (timedOut) return new ApiError("Upload chunk timed out.", 0);
+    if (controller.signal.aborted) return new ApiError("Upload cancelled.", 0);
+    return new ApiError("Upload chunk dropped mid-transfer. Retrying…", 0);
+  };
+  const promise = (async () => {
+    let res;
+    let text;
+    try {
+      res = await transfer.fetch(url, { method, body: blob, headers, cache: "no-store", signal: controller.signal }, true);
+      text = await res.text();
+    } catch {
+      throw failed();
+    } finally {
+      clearTimeout(timer);
+    }
+    let body = {};
+    try {
+      body = JSON.parse(text || "{}");
+    } catch {
+      /* non-JSON */
+    }
+    if (!res.ok) {
+      const detail = typeof body.detail === "string" ? body.detail : `Upload piece failed (${res.status})`;
+      throw new ApiError(detail, res.status);
+    }
+    return body;
+  })();
+  return { promise, abort: () => controller.abort() };
+}
+
+/**
  * PUT one chunk of a multi-stream upload.
  * @returns {{ promise: Promise<object>, abort: () => void }}
  */
-function uploadChunkPut(uploadId, index, blob, onProgress) {
+function uploadChunkPut(uploadId, index, blob, onProgress, transfer = null) {
+  if (transfer) {
+    const headers = { "Content-Type": "application/octet-stream", "Cache-Control": "no-store" };
+    if (activeShare) headers["X-Drive-Share"] = activeShare;
+    const url = withShareQuery(
+      `/api/upload/chunk?upload_id=${encodeURIComponent(uploadId)}&index=${encodeURIComponent(String(index))}`,
+    );
+    return sendPieceOnSecondConnection(transfer, "PUT", url, blob, headers);
+  }
   const xhr = new XMLHttpRequest();
   const promise = new Promise((resolve, reject) => {
     let idleTimer;
@@ -763,6 +844,7 @@ export function uploadFileChunked(path, file, onProgress) {
   const aborts = new Set();
   let cancelled = false;
   let uploadId = null;
+  const transfer = newTransfer();
 
   const promise = (async () => {
     const chunkSize = uploadChunkSize(file.size);
@@ -811,7 +893,7 @@ export function uploadFileChunked(path, file, onProgress) {
     }
 
     let next = 0;
-    async function worker() {
+    async function worker(stream) {
       while (!cancelled) {
         const slot = next;
         next += 1;
@@ -828,7 +910,7 @@ export function uploadFileChunked(path, file, onProgress) {
             const { promise: p, abort } = uploadChunkPut(uploadId, index, blob, (loaded) => {
               pieceLoaded[index] = loaded;
               report();
-            });
+            }, usesSecondConnection(stream) && attempt === 1 ? transfer : null);
             aborts.add(abort);
             try {
               await p;
@@ -851,7 +933,7 @@ export function uploadFileChunked(path, file, onProgress) {
 
     const streams = Math.min(UPLOAD_CHUNK_STREAMS, Math.max(1, pending.length));
     try {
-      await Promise.all(Array.from({ length: streams }, () => worker()));
+      await Promise.all(Array.from({ length: streams }, (_, i) => worker(i)));
     } catch (error) {
       cancelled = true;
       for (const abort of aborts) abort();
@@ -931,12 +1013,25 @@ function parseContentDisposition(header) {
   return null;
 }
 
-/** Open the Chromium save-file picker during a user gesture (click). */
+/**
+ * Some Chromium browsers (e.g. Aside) expose showSaveFilePicker but reject it
+ * with AbortError within a few ms without ever showing a dialog. No person can
+ * open and cancel a dialog that fast, so an abort this quick means "no picker".
+ */
+export const PICKER_INSTANT_ABORT_MS = 500;
+
+/**
+ * Open the Chromium save-file picker during a user gesture (click).
+ * Resolves to null when the browser refuses the picker outright, so callers
+ * fall back to a native browser download; a real user cancel still rejects.
+ */
 export function saveFilePicker(filename) {
   if (typeof window.showSaveFilePicker !== "function") return null;
+  const opened = Date.now();
+  const refusedByBrowser = (err) => err?.name === "AbortError" && Date.now() - opened < PICKER_INSTANT_ABORT_MS;
   const zip = /\.zip$/i.test(filename || "");
   try {
-    return window.showSaveFilePicker({
+    return Promise.resolve(window.showSaveFilePicker({
       suggestedName: filename || "download",
       ...(zip
         ? {
@@ -948,6 +1043,9 @@ export function saveFilePicker(filename) {
             ],
           }
         : {}),
+    })).catch((err) => {
+      if (refusedByBrowser(err)) return null;
+      throw err;
     });
   } catch {
     return null;
@@ -990,6 +1088,9 @@ async function downloadViaRanges(url, { writer, filename, size, onProgress, sign
     return null;
   }
   const total = parseContentRangeTotal(probe.headers.get("Content-Range")) || size;
+  // Every range must come from the file the probe saw (like the Mac helper):
+  // never stitch a replaced file, or another sign-in's file, into this one.
+  const version = probe.headers.get("ETag") || probe.headers.get("Last-Modified") || "";
   try {
     await probe.body?.cancel();
   } catch {
@@ -1001,6 +1102,7 @@ async function downloadViaRanges(url, { writer, filename, size, onProgress, sign
   const finalName = cdName || filename || "download";
   const parts = splitByteRanges(total);
   const loaded = parts.map(() => 0);
+  const transfer = newTransfer();
   let writeChain = Promise.resolve();
 
   const writeAt = (position, data) => {
@@ -1017,14 +1119,22 @@ async function downloadViaRanges(url, { writer, filename, size, onProgress, sign
       const rangeHeaders = new Headers();
       if (share) rangeHeaders.set("X-Drive-Share", share);
       rangeHeaders.set("Range", `bytes=${part.start}-${part.end}`);
-      const res = await fetch(withShareQuery(url), {
-        credentials: "same-origin",
-        cache: "no-store",
-        signal,
-        headers: rangeHeaders,
-      });
+      const res = await transfer.fetch(
+        withShareQuery(url),
+        { cache: "no-store", signal, headers: rangeHeaders },
+        usesSecondConnection(i),
+      );
       if (res.status !== 206 || !res.body) {
         throw new ApiError(res.statusText || `Range download failed (${res.status})`, res.status);
+      }
+      const partVersion = res.headers.get("ETag") || res.headers.get("Last-Modified") || "";
+      if (partVersion !== version || parseContentRangeTotal(res.headers.get("Content-Range")) !== total) {
+        try {
+          await res.body.cancel();
+        } catch {
+          /* ignore */
+        }
+        throw new ApiError("The file changed on the Drive while it was downloading. Download it again.", 409);
       }
       const reader = res.body.getReader();
       let offset = part.start;
@@ -1087,17 +1197,12 @@ export function downloadTransfer(url, { filename = "download", onProgress, saveH
   const promise = (async () => {
     // Picker must be opened during the click (see saveFilePicker). Awaiting
     // a promise that was started in that gesture is still valid.
-    const picker =
-      saveHandlePromise ||
-      (typeof window.showSaveFilePicker === "function"
-        ? window.showSaveFilePicker({
-            suggestedName: filename || "download",
-          })
-        : null);
+    const picker = saveHandlePromise || saveFilePicker(filename);
     if (picker) {
       try {
         const handle = await picker;
-        writer = await handle.createWritable();
+        // null: the browser refused the picker; use the native download below.
+        if (handle) writer = await handle.createWritable();
       } catch (err) {
         if (err && (err.name === "AbortError" || err.name === "NotAllowedError")) {
           throw new ApiError("Download cancelled.", 0);

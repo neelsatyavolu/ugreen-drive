@@ -306,10 +306,12 @@ func (r *remoteFile) Read(p []byte) (int, error) {
 		}
 		end := r.readEnd()
 		if end-r.off > smallRead {
-			if r.off == 0 && end == r.info.size && r.cacheKey != "" && isVideo(r.rel) && r.info.size > 4*blockSize {
+			video := r.cacheKey != "" && isVideo(r.rel) && r.info.size > 4*blockSize
+			if video && r.off == 0 && end == r.info.size {
 				r.fs.blocks.prefetch(r.ctx, r.src, r.cacheKey, r.info.size) // Quick Look reads the index next
 			}
-			r.ahead = startReadAhead(r.ctx, r.src, r.off, end, r.version, r.info.size, r.fs.readSlots)
+			paced := video && requestOf(r.ctx).readEnd < 0 // the client's whole-file download (readahead.go)
+			r.ahead = startReadAhead(r.ctx, r.src, r.off, end, r.version, r.info.size, r.fs.readSlots, paced)
 			continue
 		}
 		var data []byte

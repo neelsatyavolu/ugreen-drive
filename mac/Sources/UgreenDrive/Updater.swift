@@ -117,7 +117,7 @@ final class Updater: ObservableObject {
         installIfReady()
     }
 
-    /// Installs wait for Drive copies and a folder unlock.
+    /// Installs wait for Drive copies, a running backup and a folder unlock.
     nonisolated static func mayInstall(transferring: Bool, unlocking: Bool) -> Bool {
         !transferring && !unlocking
     }
@@ -285,7 +285,7 @@ extension Updater {
         case .checking: return "Checking for updates…"
         case .upToDate: return "Up to date (\(current))\(checked)"
         case .available(let v): return "Downloading \(v)…"
-        case .ready(let v): return "\(v) is ready — installs when no copy is running"
+        case .ready(let v): return "\(v) is ready — installs when no copy or backup is running"
         case .installing(let v): return "Installing \(v)…"
         case .failed(let reason): return reason
         }

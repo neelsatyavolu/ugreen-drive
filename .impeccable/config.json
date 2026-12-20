@@ -1,0 +1,23 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "overused-font",
+        "value": "geist",
+        "createdAt": "2026-11-29T10:18:42.788Z",
+        "reason": "owner's Ledger system (~/DESIGN.md) and ugreen-drive DESIGN.md specify Geist for UI text"
+      },
+      {
+        "rule": "side-tab",
+        "value": "*",
+        "files": [
+          "app/static/app.css"
+        ],
+        "createdAt": "2026-11-29T10:18:42.803Z",
+        "reason": "current-folder accent bar on sidebar rows is kept from the InFocus Drive layout the owner asked for; documented in DESIGN.md"
+      }
+    ]
+  }
+}

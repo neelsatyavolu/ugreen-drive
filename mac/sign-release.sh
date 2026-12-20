@@ -37,7 +37,7 @@ fi
 echo "== 1/5 load Developer ID + notary credentials (1Password)"
 # shellcheck disable=SC1090
 source "$LOADER"
-trap 'strix_cleanup_apple_creds >/dev/null 2>&1 || true' EXIT
+trap 'rc=$?; strix_cleanup_apple_creds >/dev/null 2>&1 || true; exit $rc' EXIT
 IDENTITY="${APPLE_SIGNING_IDENTITY:?loader did not set APPLE_SIGNING_IDENTITY}"
 KEYCHAIN_ARGS=()
 [ -n "${STRIX_SIGN_KEYCHAIN:-}" ] && KEYCHAIN_ARGS=(--keychain "$STRIX_SIGN_KEYCHAIN")

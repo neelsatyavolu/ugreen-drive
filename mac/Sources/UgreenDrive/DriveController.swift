@@ -24,6 +24,7 @@ final class DriveController: ObservableObject {
     @Published private(set) var openWrites = 0
     let updater = Updater()
     let speedTest = SpeedTest()
+    let backup = BackupController()
     /// The encrypted personal folder the Unlock window is working on.
     @Published private(set) var unlocking: PersonalUnlock?
 
@@ -84,6 +85,11 @@ final class DriveController: ObservableObject {
         defaults.set(serverURL, forKey: "serverURL")
         message = nil
         Task { await refreshAccount() }
+    }
+
+    /// Shows a note in the menu and Drive window (e.g. why a backup folder can't be used).
+    func showMessage(_ text: String) {
+        message = text
     }
 
     func changeServer() {
@@ -276,9 +282,9 @@ final class DriveController: ObservableObject {
         }
     }
 
-    /// True while Finder is copying to or from the Drive (don't restart now).
+    /// True while Finder is copying to or from the Drive or a backup runs (don't restart now).
     var isTransferring: Bool {
-        openWrites > 0 || transfers.contains { $0.state == .active }
+        openWrites > 0 || transfers.contains { $0.state == .active } || backup.isRunning
     }
 
     func openDriveWebsite() {
@@ -331,6 +337,7 @@ final class DriveController: ObservableObject {
             "Transfers: " + transfers.map { "\($0.name) \($0.state.rawValue)\($0.error.isEmpty ? "" : ": " + $0.error)" }
                 .joined(separator: "; "),
             "Updates: " + updater.summary,
+            "Backup: " + backup.diagnostics,
             "Last message: \(message ?? "none")",
         ]
         return lines.joined(separator: "\n")
@@ -478,6 +485,7 @@ final class DriveController: ObservableObject {
 
     /// Quit: unmount first so Finder doesn't keep a dead volume.
     func shutdown() {
+        backup.cancel()
         if let volume = connectedVolume {
             connection = .disconnected
             if (try? Mounter.unmount(volume, force: false)) == nil {

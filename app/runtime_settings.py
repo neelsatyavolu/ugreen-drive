@@ -32,10 +32,14 @@ EDITABLE_FIELDS = (
     "google_client_secret",
     "resend_api_key",
     "resend_from_email",
+    "tunnel_token",
+    "setup_done",
 )
-SECRET_FIELDS = frozenset({"google_client_secret", "resend_api_key"})
+SECRET_FIELDS = frozenset({"google_client_secret", "resend_api_key", "tunnel_token"})
 _ORIGIN_FIELDS = frozenset({"public_base_url", "lan_origin"})
 _MAX_LEN = 300
+_TOKEN_MAX_LEN = 4000
+_TUNNEL_TOKEN_RE = re.compile(r"[A-Za-z0-9+/=_-]{40,}")
 _EMAIL_RE = re.compile(r"[^\s@]+@[^\s@]+\.[^\s@]+")
 _USERNAME_RE = re.compile(r"[A-Za-z0-9._-]{1,64}")
 
@@ -177,8 +181,12 @@ def _clean_values(values: dict[str, Any]) -> dict[str, str]:
         if key not in EDITABLE_FIELDS:
             raise SettingsError(f"Unknown setting: {key}")
         value = str(raw if raw is not None else "").strip()
-        if len(value) > _MAX_LEN:
+        if key == "tunnel_token":
+            value = clean_tunnel_token(value)
+        elif len(value) > _MAX_LEN:
             raise SettingsError(f"{key} is too long")
+        if key == "setup_done" and value not in ("", "1"):
+            raise SettingsError("setup_done is either empty or 1")
         if key in _ORIGIN_FIELDS:
             value = _clean_origin(value)
         if key == "resend_from_email" and value and "@" not in value:
@@ -187,6 +195,19 @@ def _clean_values(values: dict[str, Any]) -> dict[str, str]:
             raise SettingsError("Keep the name under 40 characters")
         out[key] = value
     return out
+
+
+def clean_tunnel_token(value: str) -> str:
+    """The token itself, also when the whole `cloudflared ... install <token>` command was pasted."""
+    value = value.strip()
+    if not value:
+        return ""
+    if len(value) > _TOKEN_MAX_LEN:
+        raise SettingsError("That tunnel token is too long")
+    token = value.split()[-1].strip("'\"")
+    if not _TUNNEL_TOKEN_RE.fullmatch(token):
+        raise SettingsError("That doesn't look like a tunnel token. Copy the long code from the Cloudflare install command.")
+    return token
 
 
 def _clean_identities(ids: dict[str, Any]) -> dict[str, str]:

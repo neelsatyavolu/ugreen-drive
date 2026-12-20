@@ -1,2 +1,4 @@
 # Fictional test fixture (STRONG_SECRET in tests), not a real credential.
 dd70acccf53cc7e7c43cc4ece7d5524a4fcdddde:tests/test_security_hardening.py:generic-api-key:15
+# Fictional Cloudflare tunnel token in the setup tests ({"s":"fictional-test-token"}), not a real credential.
+367123627f67926720fdddd7eb332d6c8fbd2dfc:tests/test_setup.py:generic-api-key:14

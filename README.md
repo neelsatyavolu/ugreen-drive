@@ -16,30 +16,37 @@ It's a fork of [InFocus Drive](https://github.com/neelsatyavolu/infocus-drive), 
 - **Previews.** Images, video and audio (with seeking), PDF, text and Markdown. Video thumbnails come from ffmpeg.
 - **Share links.** Expiring public links for a file or a whole folder.
 - **LAN fast path.** When your browser can reach the NAS directly, the drive switches to its LAN address and skips the tunnel.
-- **Mac app.** A menu-bar app keeps the drive mounted in Finder at home and away, signed in with your NAS account, with live upload progress and automatic updates. See [docs/MAC-APP.md](docs/MAC-APP.md).
+- **Mac app.** A menu-bar app keeps the drive mounted in Finder at home and away, signed in with your NAS account, with live upload progress, an optional hourly backup of a Mac folder to the drive, and automatic updates. See [docs/MAC-APP.md](docs/MAC-APP.md).
 - **Settings in the browser.** Name, public address, sign-in methods and linked people are set from the web UI, not config files.
 
 ## Set it up
 
-You need a Ugreen NAS on UGOS Pro with the Docker app installed (App Center → Docker), and an admin account.
+You need a Ugreen NAS on UGOS Pro, an admin account on it, and about ten minutes. Everything after step 3 happens in the browser.
 
-1. In UGOS, open **Docker → Project → Create**. Name it `ugreen-drive` and pick a folder such as `/volume1/docker/ugreen-drive`.
-2. Paste [`docker-compose.yml`](docker-compose.yml) from this repo. If the NAS has more than one storage volume, add a line for each one (`- /volume2:/data/volume2`).
-3. Click **Deploy**. The first start downloads the image.
-4. Open `http://<NAS-IP>:8790` and sign in with your UGOS account.
+1. **Install Docker.** In UGOS, open **App Center**, find **Docker** and install it.
+2. **Add the project.** Open **Docker → Project → Create**. Name it `ugreen-drive`, pick a folder such as `/volume1/docker/ugreen-drive`, and paste [`docker-compose.yml`](docker-compose.yml) from this repo. If the NAS has more than one storage volume, add a line for each (`- /volume2:/data/volume2`).
+3. **Deploy.** Click **Deploy** and wait for the image to download (a minute or two).
+4. **Open it.** Go to `http://<NAS-IP>:8790` (the NAS's address is in UGOS → Control Panel → Network, or in the Ugreen app) and sign in with your UGOS username and password.
+5. **Follow the setup page.** The first time an admin signs in, the drive asks three things:
+   - **Name:** what people see on the sign-in page.
+   - **Away from home:** keep it home-only, or paste a [Cloudflare Tunnel](https://one.dash.cloudflare.com/) install command. The drive runs the tunnel itself and checks that your public address reaches it. You don't edit the compose file or open ports on your router.
+   - **People:** everyone signs in with their own UGOS account and sees only what UGOS lets them see.
 
-That's all for use at home. The first start creates its own secrets in the project's `config` folder, so there's nothing to fill in.
+The first start also creates its own secrets in the project's `config` folder, so there is nothing else to fill in. You can open the setup page again from **Settings**.
 
-**On a Mac:** in the drive, open **Connect in Finder** and paste the install line into Terminal. The menu-bar app opens, you click **Sign in**, approve it in the browser, and the drive appears in Finder. To use the NAS's own SMB server instead, see [docs/FINDER-NETWORK-DRIVE.md](docs/FINDER-NETWORK-DRIVE.md).
+**On a Mac:** in the drive, open **Connect in Finder** and paste the install line into Terminal. The menu-bar app opens, you click **Sign in**, approve it in the browser, and the drive appears in Finder. The app can also back up a Mac folder to the drive every hour. To use the NAS's own SMB server instead, see [docs/FINDER-NETWORK-DRIVE.md](docs/FINDER-NETWORK-DRIVE.md).
 
-### Use it away from home (Cloudflare Tunnel)
+### Remote access, in more detail
 
-1. In the [Cloudflare Zero Trust dashboard](https://one.dash.cloudflare.com/), go to **Networks → Tunnels → Create a tunnel** (type Cloudflared). Copy the token it shows.
-2. Add a public hostname, for example `drive.example.com`, with service `http://localhost:8790`.
-3. In the compose file, uncomment the `tunnel` service, paste the token, and redeploy the project.
-4. In the drive, open **Settings** and set **Public address** to `https://drive.example.com`.
+Setup walks through this, but here are the same steps for reference:
 
-Browsers on your home network still switch to the LAN address on their own.
+1. Put a domain on Cloudflare (the free plan is fine).
+2. In [Cloudflare Zero Trust](https://one.dash.cloudflare.com/), open **Networks → Tunnels → Create a tunnel**, choose **Cloudflared**, and name it.
+3. Copy any of the install commands Cloudflare shows. Paste it into the drive's setup page (or **Settings → Remote access**); the drive keeps only the token.
+4. Under **Public hostname**, add for example `drive.example.com` with service type **HTTP** and URL `localhost:8790`.
+5. Enter `https://drive.example.com` as the public address in setup. **Save and check** waits for the tunnel to connect, then fetches the address from the NAS to make sure it reaches this drive.
+
+Browsers on your home network still switch to the LAN address on their own, so big transfers at home skip the tunnel. If you already run `cloudflared` elsewhere, leave the token empty and point that tunnel at `http://<NAS-IP>:8790` instead.
 
 ### Google sign-in or email codes (optional)
 
@@ -55,12 +62,12 @@ In UGOS, open **Docker → Project → ugreen-drive** and pull the latest image 
 
 ### Optional environment variables
 
-Everything can be set in the web UI, but env values work as defaults: `PUBLIC_BASE_URL`, `DRIVE_NAME`, `LAN_ORIGIN`, `WEB_PORT` (default 8790), `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `RESEND_API_KEY`, `RESEND_FROM_EMAIL`, `SESSION_SECRET`. See [`.env.example`](.env.example).
+Everything can be set in the web UI, but env values work as defaults: `PUBLIC_BASE_URL`, `DRIVE_NAME`, `LAN_ORIGIN`, `WEB_PORT` (default 8790), `TUNNEL_TOKEN`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `RESEND_API_KEY`, `RESEND_FROM_EMAIL`, `SESSION_SECRET`, `RECYCLE_PURGE_ENABLED`. See [`.env.example`](.env.example).
 
 ## How it works
 
 ```
-browser ──► (Cloudflare Tunnel) ──► nginx :8790 ──► FastAPI (unix socket) ──► /volumeN (as the signed-in NAS user)
+browser ──► (Cloudflare Tunnel, run by the drive) ──► nginx :8790 ──► FastAPI (unix socket) ──► /volumeN (as the signed-in NAS user)
                                          │                  │
                                          └► upload workers  └► UGOS API 127.0.0.1:9999 (password + 2FA check)
 ```

@@ -2,9 +2,9 @@
  * ugreen-drive — file browser front end.
  * Talks to the FastAPI backend in api.js and renders the Blackletter UI (DESIGN.md).
  */
-import { bindEmailSignIn } from "./email-sign-in.js?v=20261101-blackletter";
-import * as api from "./api.js?v=20261101-blackletter";
-import { ApiError } from "./api.js?v=20261101-blackletter";
+import { bindEmailSignIn } from "./email-sign-in.js?v=20261129-review";
+import * as api from "./api.js?v=20261129-review";
+import { ApiError } from "./api.js?v=20261129-review";
 import {
   describeKind,
   displayName,
@@ -15,14 +15,15 @@ import {
   formatModified,
   formatSize,
   formatSpeed,
+  isAppBundle,
   isRecycleName,
   isRecycleRoot,
   isUnderRecycle,
   pathParts,
   previewKind,
-} from "./format.js?v=20261101-blackletter";
-import { $, el, icon, show } from "./dom.js?v=20261101-blackletter";
-import { openSettingsModal } from "./settings.js?v=20261101-blackletter";
+} from "./format.js?v=20261129-review";
+import { $, el, icon, show } from "./dom.js?v=20261129-review";
+import { openSettingsModal } from "./settings.js?v=20261129-review";
 import {
   setQuickScope,
   listFavorites,
@@ -31,7 +32,7 @@ import {
   listRecents,
   pushRecent,
   removePath,
-} from "./quick.js?v=20261101-blackletter";
+} from "./quick.js?v=20261129-review";
 
 const THEME_KEY = "ifd-theme";
 const VIEW_KEY = "ifd-view";
@@ -271,6 +272,11 @@ function highlightMatch(text, query) {
   ];
 }
 
+/** Folders open on click; a Mac .app is a folder on disk but downloads like a file. */
+function isOpenableFolder(item) {
+  return item.is_dir && !isAppBundle(item);
+}
+
 function formatSearchPath(item) {
   if (item.is_dir) {
     const parent = item.parent || "";
@@ -497,9 +503,9 @@ async function openSearchResult(item, revealOnly = false) {
 
   if (revealOnly) {
     // Keep query so the destination list stays filtered to this name.
-    navigate(item.is_dir ? item.path : parent);
+    navigate(isOpenableFolder(item) ? item.path : parent);
     const targetPath = item.path;
-    const destPath = item.is_dir ? item.path : parent;
+    const destPath = isOpenableFolder(item) ? item.path : parent;
     const startedAt = loadRequestId;
     const finish = () => {
       if (state.loading) return false;
@@ -527,7 +533,7 @@ async function openSearchResult(item, revealOnly = false) {
   state.query = "";
   if ($("search")) $("search").value = "";
 
-  if (item.is_dir) {
+  if (isOpenableFolder(item)) {
     navigate(item.path);
     return;
   }
@@ -577,7 +583,7 @@ async function copyItemLinks(items) {
   const links = items.map((item) => {
     // Path in the query, not the hash, so iMessage/Slack previews can show the item.
     const url = new URL("/open", base);
-    url.search = new URLSearchParams({ share: state.share, [item.is_dir ? "path" : "file"]: item.path });
+    url.search = new URLSearchParams({ share: state.share, [isOpenableFolder(item) ? "path" : "file"]: item.path });
     return url.href;
   });
   const text = links.join("\n");
@@ -664,7 +670,7 @@ function applyTheme(mode) {
   const schemeMeta = document.getElementById("meta-color-scheme");
   const colorMeta = document.getElementById("meta-theme-color");
   if (schemeMeta) schemeMeta.setAttribute("content", light ? "light" : "dark");
-  if (colorMeta) colorMeta.setAttribute("content", light ? "#FCFCFD" : "#000000");
+  if (colorMeta) colorMeta.setAttribute("content", light ? "#F7F5EF" : "#0E0E0D");
 
   const icon = $("theme-icon");
   if (icon) icon.setAttribute("href", m === "system" ? "#i-monitor" : m === "light" ? "#i-sun" : "#i-moon");
@@ -764,7 +770,7 @@ async function loadRoute() {
   if (location.hash !== hash || state.error || state.loading) return;
   const file = params.get("file");
   if (!file) return;
-  const item = state.items.find((entry) => entry.path === file && !entry.is_dir);
+  const item = state.items.find((entry) => entry.path === file && !isOpenableFolder(entry));
   if (!item) {
     toast("File not found or you don't have access to it", "warn");
     return;
@@ -776,6 +782,43 @@ async function loadRoute() {
   render();
   scrollItemIntoView(item);
   if (previewKind(item)) openPreview(item);
+  else openFileLinkScreen(item);
+}
+
+/** Landing card for a copied file link: what the file is and one Download button. */
+function openFileLinkScreen(item) {
+  const kind = describeKind(item);
+  const parent = item.path.includes("/") ? item.path.slice(0, item.path.lastIndexOf("/")) : "";
+  const body = el("div", { class: "modal__body file-link" }, [
+    el("div", { class: "share__head" }, [
+      el("div", { class: "share__kind", style: `color:${kind.color}` }, [icon(kind.icon, 22)]),
+      el("div", { class: "share__head-text" }, [
+        el("h3", { class: "file-link__title", text: displayName(item.name) }),
+        el("p", {
+          class: "share__meta",
+          // A Mac app's size is still loading when the card opens; leave it out rather than show "…".
+          text: [kind.label, item.is_dir && !item._sizeLoaded ? "" : itemSizeLabel(item), formatModified(item.mtime)]
+            .filter(Boolean)
+            .join(" · "),
+        }),
+        el("p", { class: "modal__hint", text: `In ${folderLabel(parent)}` }),
+      ]),
+    ]),
+    el(
+      "button",
+      {
+        type: "button",
+        class: "btn btn--primary btn--modal share__download",
+        onclick: () => {
+          closeModal();
+          downloadItems([item]);
+        },
+      },
+      [icon("#i-download", 16), "Download"],
+    ),
+    el("button", { type: "button", class: "btn btn--modal file-link__folder", text: "Show in folder", onclick: closeModal }),
+  ]);
+  openModal(el("div", { class: "modal" }, [body]));
 }
 
 function navigate(path) {
@@ -823,7 +866,7 @@ async function loadFolder(path) {
     state.loading = false;
     state.showSkeleton = false;
     // Keep sidebar tree in sync with the open folder.
-    state.treeChildren[state.path] = state.items.filter((item) => item.is_dir);
+    state.treeChildren[state.path] = state.items.filter(isOpenableFolder);
     // Expand path ancestors; collapse anything no longer on the path so
     // Up / browser-back doesn't leave a trail of open folders.
     syncTreeExpanded(state.path);
@@ -988,7 +1031,7 @@ async function ensureTreeChildren(path) {
   renderTree();
   try {
     const data = await api.listFiles(path);
-    state.treeChildren[path] = (data.items || []).filter((item) => item.is_dir);
+    state.treeChildren[path] = (data.items || []).filter(isOpenableFolder);
   } catch {
     state.treeChildren[path] = [];
   }
@@ -1222,6 +1265,14 @@ function showBrowser() {
     show($("admin-link"), true);
   }
   show($("btn-settings"), state.isAdmin);
+  if (me.setup_needed) openSetupScreen();
+}
+
+/** First-run setup (admins): its own module, loaded only when needed. */
+function openSetupScreen() {
+  import("./setup.js?v=20261129-review")
+    .then(({ openSetup }) => openSetup({ toast, onDone: (name) => applyDriveName(name) }))
+    .catch(() => toast("Couldn't open setup.", "error"));
 }
 
 /* ---------------------------------------------------------------------------
@@ -1751,6 +1802,9 @@ function renderActionBar() {
     const showEmpty = state.isAdmin && isRecycleRoot(state.path);
     emptyBtn.hidden = !showEmpty;
   }
+  const autoBtn = $("btn-recycle-auto");
+  // The daily purge covers shared folders, not personal folders.
+  if (autoBtn) autoBtn.hidden = !(state.isAdmin && isRecycleRoot(state.path) && !(state.shares || []).some((s) => s.id === state.share && s.kind === "personal"));
 
   const visible = visibleItems();
   const label = state.loading ? "Loading…" : `${visible.length} item${visible.length === 1 ? "" : "s"}`;
@@ -1975,7 +2029,7 @@ function renderRows(items) {
     const selected = state.selection.has(item.path);
 
     const row = el("div", {
-      class: `row${item.is_dir ? " row--folder" : ""}${index === state.cursorIndex ? " is-cursor" : ""}`,
+      class: `row${isOpenableFolder(item) ? " row--folder" : ""}${index === state.cursorIndex ? " is-cursor" : ""}`,
       role: "row",
       "aria-selected": String(selected),
       "data-path": item.path,
@@ -1984,7 +2038,7 @@ function renderRows(items) {
         if (state.suppressClick) return;
         if (event.target.closest(".row__dots, .menu, .checkbox")) return;
         // Folders open; media files preview; other files select (checkbox also selects).
-        if (item.is_dir || previewKind(item)) {
+        if (isOpenableFolder(item) || previewKind(item)) {
           openItem(item);
           return;
         }
@@ -1997,7 +2051,7 @@ function renderRows(items) {
       },
     });
     bindItemDrag(row, item);
-    if (item.is_dir) bindFolderDrop(row, item.path);
+    if (isOpenableFolder(item)) bindFolderDrop(row, item.path);
 
     row.append(
       el("button", {
@@ -2097,7 +2151,11 @@ function buildRowMenu(item) {
       run: () => openMoveModal(selected),
     });
   } else {
-    if (item.is_dir) {
+    if (isAppBundle(item)) {
+      entries.push({ label: "Download", symbol: "#i-download", run: () => downloadItems([item]) });
+      entries.push({ label: "Show package contents", symbol: "#i-chev-r", run: () => navigate(item.path) });
+      entries.push({ label: "Share…", symbol: "#i-share", run: () => openShareModal(item) });
+    } else if (item.is_dir) {
       entries.push({ label: "Open", symbol: "#i-chev-r", run: () => openItem(item) });
       entries.push({
         label: "Download as ZIP",
@@ -2118,7 +2176,7 @@ function buildRowMenu(item) {
       { label: "Rename", symbol: "#i-pencil", run: () => openRenameModal(item) },
       { label: "Move to…", symbol: "#i-move", run: () => openMoveModal([item]) },
     );
-    if (item.is_dir && !isRecycleRoot(item.path) && !isUnderRecycle(item.path)) {
+    if (isOpenableFolder(item) && !isRecycleRoot(item.path) && !isUnderRecycle(item.path)) {
       entries.push({
         label: isFavorite(item.path) ? "Remove favorite" : "Add to favorites",
         symbol: "#i-star",
@@ -2200,7 +2258,7 @@ function renderGrid(items) {
     const tile = el(
       "div",
       {
-        class: `tile${item.is_dir ? " tile--folder" : ""}${index === state.cursorIndex ? " is-cursor" : ""}`,
+        class: `tile${isOpenableFolder(item) ? " tile--folder" : ""}${index === state.cursorIndex ? " is-cursor" : ""}`,
         role: "button",
         tabindex: "0",
         "aria-selected": String(selected),
@@ -2208,7 +2266,7 @@ function renderGrid(items) {
         ondblclick: () => openItem(item),
         onclick: (event) => {
           if (state.suppressClick) return;
-          if (item.is_dir || previewKind(item)) {
+          if (isOpenableFolder(item) || previewKind(item)) {
             openItem(item);
             return;
           }
@@ -2234,7 +2292,7 @@ function renderGrid(items) {
       ],
     );
     bindItemDrag(tile, item);
-    if (item.is_dir) bindFolderDrop(tile, item.path);
+    if (isOpenableFolder(item)) bindFolderDrop(tile, item.path);
     grid.append(tile);
 
     // Portal like renderRows — the grid clips absolutely-positioned children.
@@ -2352,7 +2410,7 @@ function jumpToTyped(ch) {
 }
 
 function openItem(item) {
-  if (item.is_dir) {
+  if (isOpenableFolder(item)) {
     navigate(item.path);
     return;
   }
@@ -2404,7 +2462,7 @@ function downloadItems(items) {
     url: api.downloadZipUrl(paths),
     size,
     kind: describeKind({ name: zipName, is_dir: false }),
-    detailLabel: items.length === 1 ? "Folder zip" : `${items.length} items`,
+    detailLabel: items.length === 1 ? (isAppBundle(items[0]) ? "Mac app" : "Folder zip") : `${items.length} items`,
     // Start the save picker now so Chromium still counts this as a user gesture.
     saveHandlePromise: api.saveFilePicker(zipName),
   });
@@ -2418,7 +2476,7 @@ function openPreview(item) {
     downloadItems([item]);
     return;
   }
-  import("./viewer.js?v=20261101-blackletter").then(({ openPreview: openViewer }) => {
+  import("./viewer.js?v=20261129-review").then(({ openPreview: openViewer }) => {
     openViewer(item, {
       siblings: visibleItems().filter((entry) => previewKind(entry)),
       downloadUrl: api.downloadUrl,
@@ -3188,6 +3246,54 @@ function openEmptyRecycleModal() {
     ]),
   ]);
   openModal(el("div", { class: "modal" }, [body]));
+}
+
+function recycleDaysLabel(days) {
+  if (!days) return "Never";
+  if (days % 365 === 0) return days === 365 ? "1 year" : `${days / 365} years`;
+  return `${days} days`;
+}
+
+async function openRecycleAutoModal() {
+  if (!state.isAdmin) {
+    toast("Only NAS admins can change Recycle auto-delete", "warn");
+    return;
+  }
+  let current;
+  try {
+    current = await api.getRecycleSettings();
+  } catch (error) {
+    handleMutationError(error);
+    return;
+  }
+  const select = el("select", { class: "field", "aria-label": "Delete items from Recycle after" },
+    current.choices.map((d) => el("option", { value: String(d), text: recycleDaysLabel(d), selected: d === current.days })));
+  const error = el("p", { class: "modal__hint", role: "alert" });
+  const save = el("button", { type: "button", class: "btn btn--primary btn--modal", text: "Save" });
+  const submit = async () => {
+    save.disabled = true;
+    error.textContent = "";
+    try {
+      const res = await api.setRecycleSettings(Number(select.value));
+      closeModal();
+      toast(res.days ? `Recycle now deletes items after ${recycleDaysLabel(res.days)}` : "Recycle auto-delete is off");
+    } catch (e) {
+      error.textContent = e.message || "Could not save the setting.";
+      save.disabled = false;
+    }
+  };
+  save.addEventListener("click", submit);
+  const body = el("div", { class: "modal__body" }, [
+    el("h3", { text: "Recycle auto-delete" }),
+    el("p", {
+      class: "modal__hint",
+      text: "Items in every shared folder’s Recycle are permanently deleted this long after they were deleted. Checked every night at 4 AM.",
+    }),
+    select,
+    error,
+    modalFooter([el("button", { type: "button", class: "btn btn--modal", text: "Cancel", onclick: closeModal }), save]),
+  ]);
+  openModal(el("div", { class: "modal" }, [body]), { onSubmit: submit });
 }
 
 function openMoveModal(items) {
@@ -4558,6 +4664,10 @@ function bindEvents() {
       toast,
       shares: state.shares,
       onSaved: (saved) => applyDriveName(saved?.values?.drive_name),
+      openSetup: () => {
+        closeModal();
+        openSetupScreen();
+      },
     }),
   );
   $("btn-finder")?.addEventListener("click", () => openFinderConnectModal());
@@ -4644,6 +4754,7 @@ function bindEvents() {
   $("btn-move").addEventListener("click", () => openMoveModal(selectedItems()));
   $("btn-delete").addEventListener("click", () => openDeleteModal(selectedItems()));
   $("btn-empty-recycle")?.addEventListener("click", () => openEmptyRecycleModal());
+  $("btn-recycle-auto")?.addEventListener("click", () => openRecycleAutoModal());
   $("btn-clear-sel").addEventListener("click", () => {
     state.selection.clear();
     render();

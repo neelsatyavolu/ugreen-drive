@@ -9,6 +9,22 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/* \
     && rm -f /etc/nginx/sites-enabled/default
 
+# cloudflared for remote access: the drive runs it itself when an admin saves a
+# tunnel token in setup (app/tunnel.py). Pinned and checked against Cloudflare's
+# published SHA-256 for each architecture.
+ARG TARGETARCH
+ARG CLOUDFLARED_VERSION=2026.11.2
+RUN set -eu; \
+    case "${TARGETARCH:-amd64}" in \
+      amd64) sum=56f13335143ec0e22772963290683a84a04114a35ec64cbc794a4d39ff9bb8cf ;; \
+      arm64) sum=04a7b7f08bce85d56b26ffe1fdbfbb21a074495a363d16f0783c40e25b5c5281 ;; \
+      *) echo "No cloudflared for ${TARGETARCH}" >&2; exit 1 ;; \
+    esac; \
+    curl -fsSL -o /usr/local/bin/cloudflared \
+      "https://github.com/cloudflare/cloudflared/releases/download/${CLOUDFLARED_VERSION}/cloudflared-linux-${TARGETARCH:-amd64}"; \
+    echo "${sum}  /usr/local/bin/cloudflared" | sha256sum -c -; \
+    chmod 755 /usr/local/bin/cloudflared
+
 COPY app/requirements.txt /app/requirements.txt
 RUN pip install --no-cache-dir -r /app/requirements.txt
 
