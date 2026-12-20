@@ -198,7 +198,23 @@ func cmdHelp(_ context.Context, r *runner, args []string) error {
 
 const agentGuide = `Ugreen Drive CLI — guide for AI agents
 
-The human has already run "ugd login"; you act with their Drive permissions.
+Installing the Drive on a Ugreen NAS (UGOS Pro) for the human:
+  Ask them for: the NAS's address and an admin account; that SSH is on (UGOS →
+  Control Panel → Terminal) and Docker is installed (App Center); for access away
+  from home, a Cloudflare Tunnel token and its public hostname (the tunnel's public
+  hostname must point to http://localhost:8790). Read secrets with a command, never
+  put them on the command line:
+  ugd install admin@192.168.1.50 --check --password-cmd "op read op://Private/NAS/password"
+  ugd --json install admin@192.168.1.50 --name "Family Drive" \
+      --public-url https://drive.example.com \
+      --password-cmd "op read op://Private/NAS/password" \
+      --tunnel-token-cmd "op read op://Private/Tunnel/credential"
+  (or the env vars UGD_NAS_PASSWORD / UGD_TUNNEL_TOKEN). Running it again updates the
+  Drive and keeps its settings. The JSON result has lan_url, public_reachable,
+  steps[] and next_steps[]: then run "ugd login --server URL" (the human approves
+  in the browser) and, on a Mac, "curl -fsSL URL/mac/install.sh | sh".
+
+Using the Drive: the human has already run "ugd login"; you act with their Drive permissions.
 Every command accepts --json: results go to stdout as JSON, errors to stderr as
 {"error": "...", "exit_code": N, "status": HTTP}. Nothing prompts when stdin is
 not a terminal.
