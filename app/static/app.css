@@ -5011,6 +5011,49 @@ a.share__crumb:hover {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+/* Fits the viewport: the title and the buttons stay put, the middle scrolls. */
+.modal--mac {
+  max-height: min(calc(100dvh - 48px), 100%);
+  display: flex;
+  flex-direction: column;
+}
+.modal--mac .modal__body {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.modal--mac .modal__scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  margin: 0 -24px;
+  padding: 18px 24px 4px;
+  border-top: 1px solid hsl(var(--border));
+  border-bottom: 1px solid hsl(var(--border));
+}
+.modal--mac .modal__foot {
+  margin-top: 16px;
+}
+.mac-app__title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: hsl(var(--foreground));
+}
+.mac-app__title svg {
+  color: var(--brand-green);
+}
+.mac-app__text {
+  margin: 6px 0 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: hsl(var(--muted-foreground));
+}
 
 .mac-app {
   margin-bottom: 20px;

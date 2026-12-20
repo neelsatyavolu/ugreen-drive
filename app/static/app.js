@@ -3511,13 +3511,8 @@ function macAppSection(origin) {
     "Signs in with your NAS account",
   ];
   return el("section", { class: "mac-app" }, [
-    el("div", { class: "modal__lead" }, [
-      el("div", { class: "modal__badge" }, [icon("#i-hdd", 17)]),
-      el("div", {}, [
-        el("h3", { text: "Ugreen Drive for Mac" }),
-        el("p", { text: "A menu-bar app that keeps your Drive mounted in Finder and reconnects after sleep or a network change." }),
-      ]),
-    ]),
+    el("h4", { class: "mac-app__title" }, [icon("#i-hdd", 15), document.createTextNode("Ugreen Drive for Mac")]),
+    el("p", { class: "mac-app__text", text: "A menu-bar app that keeps your Drive mounted in Finder and reconnects after sleep or a network change." }),
     el("ul", { class: "mac-app__features" }, features.map((text) => el("li", { text }))),
     el("div", { class: "mac-app__label", text: "Install — paste in Terminal" }),
     el("code", { class: "mono cli-sessions__install", text: macCmd }),
@@ -3582,14 +3577,11 @@ function openTerminalSignInsModal() {
   const installCmd = /Windows/i.test(navigator.userAgent) ? UGD_INSTALL_WINDOWS : UGD_INSTALL;
   copy.addEventListener("click", () => copyText(`${installCmd}\n${loginCmd}`, copy));
 
-  const body = el("div", { class: "modal__body" }, [
+  const scroll = el("div", { class: "modal__scroll" }, [
     macAppSection(origin),
-    el("div", { class: "modal__lead mac-app__divider" }, [
-      el("div", { class: "modal__badge" }, [icon("#i-terminal", 17)]),
-      el("div", {}, [
-        el("h3", { text: "Command line (ugd)" }),
-        el("p", { text: "Browse, upload, download and share from Terminal. Install it, then sign in once:" }),
-      ]),
+    el("section", { class: "mac-app__divider" }, [
+      el("h4", { class: "mac-app__title" }, [icon("#i-terminal", 15), document.createTextNode("Command line (ugd)")]),
+      el("p", { class: "mac-app__text", text: "Browse, upload, download and share from Terminal. Install it, then sign in once:" }),
     ]),
     el("span", { class: "cli-sessions__other", text: "macOS / Linux (Terminal)" }),
     el("code", { class: "mono cli-sessions__install", text: UGD_INSTALL }),
@@ -3608,6 +3600,17 @@ function openTerminalSignInsModal() {
       text: "Where you signed in with the Mac app or ugd login. They can use your files until you revoke them or they go 30 days unused.",
     }),
     list,
+  ]);
+
+  const body = el("div", { class: "modal__body" }, [
+    el("div", { class: "modal__lead" }, [
+      el("div", { class: "modal__badge" }, [icon("#i-terminal", 17)]),
+      el("div", {}, [
+        el("h3", { text: "Mac app & CLI" }),
+        el("p", { text: "Use this Drive from Finder and from Terminal, and see where you're signed in." }),
+      ]),
+    ]),
+    scroll,
     modalFooter([
       copy,
       el("button", { type: "button", class: "btn btn--modal", text: "Close", onclick: closeModal }),
