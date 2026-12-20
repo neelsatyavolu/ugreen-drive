@@ -28,6 +28,7 @@ struct MenuView: View {
         .frame(width: 360)
         .background(Brand.background)
         .foregroundStyle(Brand.foreground)
+        .background(PanelTopPin())
         .onAppear { drive.refreshIfStale() }
     }
 }
