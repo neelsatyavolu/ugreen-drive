@@ -279,8 +279,16 @@ func (d *fakeDrive) serve(w http.ResponseWriter, r *http.Request) {
 		}
 		w.Header().Set("ETag", fmt.Sprintf(`"%d"`, f.mtimeNS)) // like FileResponse: changes when the file does
 		if n, ok := d.truncate[q.Get("path")]; ok {
-			w.Header().Set("Content-Length", strconv.Itoa(len(f.data)))
-			w.Write(f.data[:n])
+			start, end := 0, len(f.data)-1
+			if rng := r.Header.Get("Range"); rng != "" {
+				fmt.Sscanf(rng, "bytes=%d-%d", &start, &end)
+				w.Header().Set("Content-Range", fmt.Sprintf("bytes %d-%d/%d", start, end, len(f.data)))
+				w.Header().Set("Content-Length", strconv.Itoa(end-start+1))
+				w.WriteHeader(http.StatusPartialContent)
+			} else {
+				w.Header().Set("Content-Length", strconv.Itoa(len(f.data)))
+			}
+			w.Write(f.data[start:min(start+n, end+1)])
 			panic(http.ErrAbortHandler) // drop the connection mid-body
 		}
 		http.ServeContent(w, r, "", time.Time{}, bytes.NewReader(f.data))
