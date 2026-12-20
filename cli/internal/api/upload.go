@@ -107,14 +107,16 @@ func (c *Client) uploadSimple(ctx context.Context, dir, name string, body io.Rea
 		}
 		pw.CloseWithError(err)
 	}()
-	req, err := c.newBulkRequest(ctx, http.MethodPost, "/api/upload", nil, pr)
+	ctx, sent, stop := watchStall(ctx, pr)
+	defer stop()
+	req, err := c.newBulkRequest(ctx, http.MethodPost, "/api/upload", nil, sent)
 	if err != nil {
 		pr.Close()
 		return Entry{}, err
 	}
 	req.Header.Set("Content-Type", writer.FormDataContentType())
 	var entry Entry
-	err = c.doJSON(req, &entry)
+	err = stalled(ctx, c.doJSON(req, &entry))
 	pr.Close()
 	return entry, err
 }
@@ -277,6 +279,8 @@ func (c *Client) sendChunkWithRetry(ctx context.Context, session ChunkSession, f
 	length := min(session.ChunkSize, size-offset)
 	var err error
 	for attempt := 0; attempt < chunkMaxRetries; attempt++ {
+		// sendChunk drops a stalled piece after StallTimeout; a retry gets a
+		// fresh connection.
 		err = c.sendChunk(ctx, session.UploadID, index, io.NewSectionReader(file, offset, length), length)
 		if err == nil {
 			opts.progress(length)
@@ -290,6 +294,8 @@ func (c *Client) sendChunkWithRetry(ctx context.Context, session ChunkSession, f
 }
 
 func (c *Client) sendChunk(ctx context.Context, uploadID string, index int, body io.Reader, length int64) error {
+	ctx, body, stop := watchStall(ctx, body)
+	defer stop()
 	q := url.Values{"upload_id": {uploadID}, "index": {strconv.Itoa(index)}}
 	req, err := c.newBulkRequest(ctx, http.MethodPut, "/api/upload/chunk", q, body)
 	if err != nil {
@@ -297,7 +303,7 @@ func (c *Client) sendChunk(ctx context.Context, uploadID string, index int, body
 	}
 	req.ContentLength = length
 	req.Header.Set("Content-Type", "application/octet-stream")
-	return c.doJSON(req, nil)
+	return stalled(ctx, c.doJSON(req, nil))
 }
 
 func (c *Client) abortUpload(uploadID string) {
