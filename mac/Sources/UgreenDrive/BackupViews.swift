@@ -22,8 +22,7 @@ struct BackupSection: View {
                     intro
                     Rectangle().fill(Brand.border).frame(height: 1)
                 }
-                PathRow(symbol: "laptopcomputer", title: "From", value: sourceText,
-                        action: "Choose…", enabled: !backup.isRunning) { backup.chooseSource() }
+                SourceList(backup: backup)
                 Rectangle().fill(Brand.border).frame(height: 1)
                 PathRow(symbol: "externaldrive", title: "To", value: destinationText,
                         action: "Choose…", enabled: drive.connectedVolume != nil && !backup.isRunning,
@@ -54,22 +53,121 @@ struct BackupSection: View {
     }
 
     private var intro: some View {
-        Text("Copies a folder on this Mac to the Drive every hour. Only new and changed files upload, so it's quick after the first time.")
+        Text("Copies folders on this Mac into one folder on the Drive every hour. Only new and changed files upload, so it's quick after the first time.")
             .font(.lexend(12))
             .foregroundStyle(Brand.muted)
             .fixedSize(horizontal: false, vertical: true)
             .padding(12)
     }
 
-    private var sourceText: String? {
-        guard let source = backup.settings?.source, !source.isEmpty else { return nil }
-        let short = (source as NSString).abbreviatingWithTildeInPath
-        return short == "~" ? "~ (your whole home folder)" : short
-    }
-
     private var destinationText: String? {
         guard let settings = backup.settings, !settings.shareID.isEmpty else { return nil }
         return settings.remotePath.isEmpty ? settings.shareName : settings.shareName + "/" + settings.remotePath
+    }
+}
+
+/// The Mac folders, each with where it lands in the Drive folder and its own last result.
+private struct SourceList: View {
+    @ObservedObject var backup: BackupController
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 10) {
+                Image(systemName: "laptopcomputer")
+                    .font(.system(size: 12, weight: .medium)).foregroundStyle(Brand.muted).frame(width: 18)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("From").font(.lexend(12.5, .medium))
+                    Text(summary).font(.lexend(11)).foregroundStyle(Brand.muted)
+                }
+                Spacer(minLength: 8)
+                Button(sources.isEmpty ? "Choose…" : "Add folders…") { backup.addSources() }
+                    .buttonStyle(LinkButtonStyle())
+                    .font(.lexend(12, .medium))
+                    .disabled(backup.isRunning)
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 10)
+            ForEach(sources) { source in
+                SourceRow(backup: backup, source: source)
+            }
+        }
+    }
+
+    private var sources: [BackupController.Source] { backup.settings?.sources ?? [] }
+
+    private var summary: String {
+        switch sources.count {
+        case 0: return "Not chosen"
+        case 1: return "1 folder"
+        default: return "\(sources.count) folders"
+        }
+    }
+}
+
+private struct SourceRow: View {
+    @ObservedObject var backup: BackupController
+    let source: BackupController.Source
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 10) {
+            Image(systemName: icon)
+                .font(.system(size: 10, weight: .semibold)).foregroundStyle(tint)
+                .frame(width: 18).padding(.top, 2)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(BackupController.display(source.path))
+                    .font(.mono(11.5)).lineLimit(1).truncationMode(.middle)
+                Text(detail)
+                    .font(.lexend(11)).foregroundStyle(isError ? Brand.danger : Brand.muted)
+                    .lineLimit(2).truncationMode(.middle)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 8)
+            Button {
+                backup.removeSource(source)
+            } label: {
+                Image(systemName: "xmark").font(.system(size: 10, weight: .semibold))
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(Brand.muted)
+            .disabled(backup.isRunning)
+            .help("Stop backing up this folder. What's already on the Drive stays there.")
+            .accessibilityLabel("Remove \(BackupController.display(source.path))")
+        }
+        .padding(.leading, 12)
+        .padding(.trailing, 14)
+        .padding(.vertical, 7)
+        .overlay(alignment: .top) { Rectangle().fill(Brand.border).frame(height: 1).padding(.leading, 40) }
+    }
+
+    private var outcome: BackupController.Outcome? { backup.sourceOutcomes[source.path] }
+    private var isRunningThis: Bool { backup.isRunning && backup.current?.path == source.path }
+    private var isError: Bool { !isRunningThis && (outcome?.error != nil || outcome?.incomplete == true) }
+
+    private var icon: String {
+        if isRunningThis { return "arrow.up" }
+        guard outcome != nil else { return "circle" }
+        return isError ? "exclamationmark.triangle" : "checkmark"
+    }
+
+    private var tint: Color {
+        if isRunningThis || outcome == nil { return Brand.muted }
+        return isError ? Brand.danger : Brand.accent
+    }
+
+    private var detail: String {
+        let target = destination
+        if isRunningThis { return "Backing up now · " + target }
+        guard let outcome else { return target }
+        if let error = outcome.error { return error }
+        let when = Calendar.current.isDateInToday(outcome.finishedAt)
+            ? Formatting.time(outcome.finishedAt)
+            : outcome.finishedAt.formatted(date: .abbreviated, time: .shortened)
+        return (outcome.incomplete ? "Partly backed up " : "Backed up ") + when + " · " + target
+    }
+
+    /// Where it lands inside the To folder.
+    private var destination: String {
+        source.folder.isEmpty ? "straight into the To folder" : "into " + source.folder
     }
 }
 
@@ -159,10 +257,10 @@ struct BackupStatusRow: View {
     private var title: String {
         if backup.isRunning {
             switch backup.phase {
-            case .scanning?: return "Looking for changes…"
+            case .scanning?: return "Looking for changes" + inFolder + "…"
             case .checking?: return "Checking the Drive…"
             case .deleting?: return "Tidying up…"
-            default: return "Backing up…"
+            default: return "Backing up" + inFolder + "…"
             }
         }
         guard let last = backup.lastOutcome else { return "Not backed up yet" }
@@ -171,6 +269,14 @@ struct BackupStatusRow: View {
             : last.finishedAt.formatted(date: .abbreviated, time: .shortened)
         if last.error != nil { return "Last try " + when }
         return (last.incomplete ? "Partly backed up " : "Backed up ") + when
+    }
+
+    /// " in Documents (2 of 3)" while a run with several folders goes through them.
+    private var inFolder: String {
+        guard let current = backup.current, let sources = backup.settings?.sources, sources.count > 1,
+              let index = sources.firstIndex(of: current) else { return "" }
+        let name = URL(fileURLWithPath: current.path).lastPathComponent
+        return " in \(name) (\(index + 1) of \(sources.count))"
     }
 
     private var detail: String? {

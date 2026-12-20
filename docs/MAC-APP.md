@@ -1,6 +1,6 @@
 # The Mac app
 
-A menu-bar app that puts the drive in Finder as a normal volume and can back up a folder on your Mac to it (`/Volumes/<drive name>`, listed under **Locations**) and keeps it mounted, at home and away. It signs in with your NAS account through the drive's own web page, so it needs no SMB, no extra port and no NAS password stored on the Mac.
+A menu-bar app that puts the drive in Finder as a normal volume and can back up folders on your Mac to it (`/Volumes/<drive name>`, listed under **Locations**) and keeps it mounted, at home and away. It signs in with your NAS account through the drive's own web page, so it needs no SMB, no extra port and no NAS password stored on the Mac.
 
 ## Install
 
@@ -26,13 +26,16 @@ An encrypted personal folder shows a lock under **Shares**; click it to unlock w
 
 ## Mac backup
 
-Once you're signed in, the window has a **Mac backup** section. Choose **From** (a folder on this Mac; your home folder backs up everything) and **To** (a folder in one of your writable shares, picked in the mounted volume), and it runs:
+Once you're signed in, the window has a **Mac backup** section. Add one or more folders under **From** with **Add folders…** (⌘-click to pick several; your home folder backs up everything) and choose **To** (a folder in one of your writable shares, picked in the mounted volume), and it runs:
 
-- **Every hour** while the app runs (checked each minute, so it catches up after sleep), plus **Back up now**. It runs `ugd backup`, which remembers what it sent in `~/Library/Application Support/Ugreen Drive/backup-state.json`: an hour where little changed only walks the local folder, with no drive listing and no re-reading of unchanged files. Uploads use the CLI's parallel, chunked, resumable path, and go straight to the NAS on the home network. A drive read that fails for a moment (a dropped connection, a timeout) is retried.
+- **Several folders, one Drive folder:** each Mac folder gets its own subfolder in **To**, named after it (`Documents`, `Photos`). Two folders with the same name get their parent's name added (`Photos (Pictures)`). A folder can't be added twice or inside one already in the list. The folders back up one after another; one that fails doesn't stop the rest, and each shows its own last result. Removing a folder stops its backup; what it already put on the Drive stays.
+- **Set up before there could be several folders:** that folder keeps backing up straight into **To** with the state it already has, so nothing moves or uploads again. Folders added next to it get subfolders that don't clash with what it puts there.
+
+- **Every hour** while the app runs (checked each minute, so it catches up after sleep), plus **Back up now**. It runs `ugd backup`, which remembers what it sent in a state file per folder in `~/Library/Application Support/Ugreen Drive/`: an hour where little changed only walks the local folder, with no drive listing and no re-reading of unchanged files. Uploads use the CLI's parallel, chunked, resumable path, and go straight to the NAS on the home network. A drive read that fails for a moment (a dropped connection, a timeout) is retried.
 - **Once a day** it checks the whole drive folder too, re-uploading anything that went missing there.
 - **Deletions:** a file deleted on the Mac is moved to the share's Recycle bin once it has stayed deleted for a week (bring it back within the week and nothing happens). Only files the backup uploaded are removed, never ones someone changed on the drive since, and only on a share with a Recycle bin (on one without, they stay and the status says so). Folders it can't read (macOS privacy) or that are left out never count as deleted, and an empty source folder never deletes anything (a missing disk looks like that).
 - Backing up the home folder leaves out `Library`, `.Trash` and a few caches. macOS may ask once to let the app read Desktop, Documents and Downloads. Folders it isn't allowed to read show as **Partly backed up** with their names (allow Ugreen Drive under Privacy & Security → Full Disk Access); conflicts and failed files show the same way, and the next run retries them.
-- Changing either folder starts over: the old result is cleared and a run starts right away. The folders can't be changed while a backup runs.
+- Changing **To** starts over: the old results are cleared and a run starts right away. Adding a folder runs a backup right away too (the others only check for changes). The folders can't be changed while a backup runs.
 - Updates wait for a running backup; **Quit Completely** stops it (the next run picks up where it stopped).
 
 From a terminal: `ugd backup LOCAL_DIR REMOTE_DIR --state FILE [--delete-after 168h] [--exclude REL]... [--verify] [--progress]`. One run at a time per state file (it's locked); `--delete-after 0` never deletes; `--progress` writes JSON lines on stderr (`{"event":"phase"}`, `{"event":"progress"}`).

@@ -2,11 +2,12 @@ import XCTest
 @testable import UgreenDrive
 
 final class BackupTests: XCTestCase {
-    private let settings = BackupController.Settings(source: "/Users/me", shareID: "~me",
-                                                     shareName: "My folder", remotePath: "Backups/Mac")
+    private let home = BackupController.Source(path: "/Users/me", folder: "", stateName: "backup-state.json")
+    private let settings = BackupController.Settings(sources: [.init(path: "/Users/me", folder: "", stateName: "backup-state.json")],
+                                                     shareID: "~me", shareName: "My folder", remotePath: "Backups/Mac")
 
     func testArgumentsForAHomeFolderBackup() {
-        let args = BackupController.arguments(settings: settings, server: "https://drive.example.com",
+        let args = BackupController.arguments(source: home, settings: settings, server: "https://drive.example.com",
                                               stateFile: "/tmp/state.json", verify: false, home: "/Users/me")
         XCTAssertEqual(Array(args.prefix(9)), ["--json", "--server", "https://drive.example.com", "--share", "~me",
                                                "backup", "/Users/me", "Backups/Mac", "--state"])
@@ -19,8 +20,8 @@ final class BackupTests: XCTestCase {
     func testShareRootAndVerify() {
         var atRoot = settings
         atRoot.remotePath = ""
-        atRoot.source = "/Users/me/Documents"
-        let args = BackupController.arguments(settings: atRoot, server: "https://drive.example.com",
+        let docs = BackupController.Source(path: "/Users/me/Documents", folder: "", stateName: "s")
+        let args = BackupController.arguments(source: docs, settings: atRoot, server: "https://drive.example.com",
                                               stateFile: "/tmp/s", verify: true, home: "/Users/me")
         XCTAssertEqual(args[args.firstIndex(of: "backup")! + 2], "/")
         XCTAssertTrue(args.contains("--verify"))
@@ -74,11 +75,12 @@ final class BackupTests: XCTestCase {
 final class BackupSetupTests: XCTestCase {
     func testOnlyAFullFolderPairCounts() {
         let backup = BackupController()
-        backup.preview(settings: .init(source: "/Users/me", shareID: "", shareName: "", remotePath: ""), outcome: nil)
+        let me = BackupController.Source(path: "/Users/me", folder: "", stateName: "s")
+        backup.preview(settings: .init(sources: [me], shareID: "", shareName: "", remotePath: ""), outcome: nil)
         XCTAssertFalse(backup.isConfigured, "no destination yet")
-        backup.preview(settings: .init(source: "", shareID: "~me", shareName: "me", remotePath: "B"), outcome: nil)
+        backup.preview(settings: .init(sources: [], shareID: "~me", shareName: "me", remotePath: "B"), outcome: nil)
         XCTAssertFalse(backup.isConfigured, "no source yet")
-        backup.preview(settings: .init(source: "/Users/me", shareID: "~me", shareName: "me", remotePath: "B"), outcome: nil)
+        backup.preview(settings: .init(sources: [me], shareID: "~me", shareName: "me", remotePath: "B"), outcome: nil)
         XCTAssertTrue(backup.isConfigured)
     }
 
@@ -100,7 +102,8 @@ final class BackupOutcomeTests: XCTestCase {
     }
 
     func testANewFolderPairStartsOver() {
-        let a = BackupController.Settings(source: "/Users/me", shareID: "~me", shareName: "me", remotePath: "B")
+        let a = BackupController.Settings(sources: [.init(path: "/Users/me", folder: "", stateName: "s")],
+                                          shareID: "~me", shareName: "me", remotePath: "B")
         var toggled = a
         toggled.automatic = false
         XCTAssertFalse(BackupController.pairChanged(a, toggled))
@@ -108,5 +111,10 @@ final class BackupOutcomeTests: XCTestCase {
         moved.remotePath = "C"
         XCTAssertTrue(BackupController.pairChanged(a, moved))
         XCTAssertTrue(BackupController.pairChanged(nil, a))
+        var more = a
+        more.sources.append(.init(path: "/Users/other", folder: "other", stateName: "t"))
+        XCTAssertFalse(BackupController.pairChanged(a, more), "adding a folder keeps the others' backups")
+        XCTAssertTrue(BackupController.sourcesAdded(a, more))
+        XCTAssertFalse(BackupController.sourcesAdded(more, a))
     }
 }
