@@ -697,6 +697,44 @@ function parseXhrError(xhr, fallback) {
 const SECOND_CONNECTION_GRACE_MS = 30 * 1000;
 const SECOND_CONNECTION_MIN_RATE = 1024 * 1024; // bytes per second
 
+/** A piece that hung (no bytes moving, or no answer): each costs a minute, so few are allowed. */
+function stalled(error) {
+  error.stalled = true;
+  return error;
+}
+
+/** Tries per piece: quick failures (Wi-Fi blip, 502 from the tunnel) get more than hangs. */
+const CHUNK_MAX_ATTEMPTS = 8;
+const CHUNK_MAX_STALLS = 3;
+const CHUNK_RETRY_MAX_DELAY_MS = 15 * 1000;
+const OFFLINE_WAIT_MS = 2 * 60 * 1000;
+
+/** Worth sending the piece again: the network or the Drive had a moment, not a refusal. */
+export function isRetryableUploadError(error) {
+  const status = Number(error?.status) || 0;
+  return status === 0 || status === 408 || status === 425 || status === 429 || status >= 500;
+}
+
+/** Wait before try ``attempt + 1``: 0.3 s doubling to 15 s, about 34 s over 8 tries. */
+export function chunkRetryDelayMs(attempt) {
+  return Math.min(CHUNK_RETRY_MAX_DELAY_MS, 300 * 2 ** (attempt - 1));
+}
+
+/** While the browser reports no network (sleep, Wi-Fi switch), wait for it rather than burn tries. */
+function untilOnline() {
+  const nav = globalThis.navigator;
+  if (!nav || nav.onLine !== false || typeof globalThis.addEventListener !== "function") return null;
+  return new Promise((resolve) => {
+    const done = () => {
+      clearTimeout(timer);
+      globalThis.removeEventListener("online", done);
+      resolve();
+    };
+    const timer = setTimeout(done, OFFLINE_WAIT_MS);
+    globalThis.addEventListener("online", done);
+  });
+}
+
 function sendPieceOnSecondConnection(transfer, method, url, blob, headers) {
   const controller = new AbortController();
   let timedOut = false;
@@ -705,7 +743,7 @@ function sendPieceOnSecondConnection(transfer, method, url, blob, headers) {
     controller.abort();
   }, SECOND_CONNECTION_GRACE_MS + (blob.size / SECOND_CONNECTION_MIN_RATE) * 1000);
   const failed = () => {
-    if (timedOut) return new ApiError("Upload chunk timed out.", 0);
+    if (timedOut) return stalled(new ApiError("Upload chunk timed out.", 0));
     if (controller.signal.aborted) return new ApiError("Upload cancelled.", 0);
     return new ApiError("Upload chunk dropped mid-transfer. Retrying…", 0);
   };
@@ -757,7 +795,7 @@ function uploadChunkPut(uploadId, index, blob, onProgress, transfer = null) {
       idleTimer = setTimeout(() => {
         // Reject before abort's event so the caller retries instead of treating
         // a silent connection as a user cancellation.
-        reject(new ApiError("Upload chunk stalled. Check your connection and try again.", 0));
+        reject(stalled(new ApiError("Upload chunk stalled. Check your connection and try again.", 0)));
         xhr.abort();
       }, 60 * 1000);
     };
@@ -798,7 +836,7 @@ function uploadChunkPut(uploadId, index, blob, onProgress, transfer = null) {
       reject(new ApiError("Upload cancelled.", 0));
     });
     xhr.addEventListener("timeout", () => {
-      reject(new ApiError("Upload chunk timed out.", 0));
+      reject(stalled(new ApiError("Upload chunk timed out.", 0)));
     });
 
     xhr.send(blob);
@@ -917,6 +955,7 @@ export function uploadFileChunked(path, file, onProgress) {
         const end = Math.min(file.size, start + cs);
         const blob = file.slice(start, end);
         let attempt = 0;
+        let stalls = 0;
         for (;;) {
           attempt += 1;
           try {
@@ -936,10 +975,12 @@ export function uploadFileChunked(path, file, onProgress) {
             break;
           } catch (err) {
             if (cancelled) throw err;
-            if (attempt >= 3) throw err;
+            if (err?.stalled) stalls += 1;
+            if (!isRetryableUploadError(err) || stalls >= CHUNK_MAX_STALLS || attempt >= CHUNK_MAX_ATTEMPTS) throw err;
             pieceLoaded[index] = 0;
             report();
-            await new Promise((r) => setTimeout(r, 300 * attempt));
+            await untilOnline();
+            await new Promise((r) => setTimeout(r, chunkRetryDelayMs(attempt)));
           }
         }
       }
