@@ -22,12 +22,13 @@ var StallTimeout = 30 * time.Second
 // has not been read for StallTimeout, the reader to send instead of body, and
 // a stop function to call when the request is over.
 func watchStall(parent context.Context, body io.Reader) (context.Context, io.Reader, func()) {
+	limit := StallTimeout // read once: the watcher goroutine must not race a test changing it
 	ctx, cancel := context.WithCancelCause(parent)
 	r := &touchReader{r: body}
 	r.touch()
 	done := make(chan struct{})
 	go func() {
-		tick := time.NewTicker(max(StallTimeout/8, 10*time.Millisecond))
+		tick := time.NewTicker(max(limit/8, 10*time.Millisecond))
 		defer tick.Stop()
 		for {
 			select {
@@ -36,7 +37,7 @@ func watchStall(parent context.Context, body io.Reader) (context.Context, io.Rea
 			case <-ctx.Done():
 				return
 			case <-tick.C:
-				if time.Since(time.Unix(0, r.last.Load())) >= StallTimeout {
+				if time.Since(time.Unix(0, r.last.Load())) >= limit {
 					cancel(ErrStalled)
 					return
 				}
