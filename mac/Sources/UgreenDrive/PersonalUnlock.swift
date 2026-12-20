@@ -137,15 +137,15 @@ struct UnlockForm: View {
         VStack(alignment: .leading, spacing: 16) {
             HStack(spacing: 12) {
                 ZStack {
-                    Rectangle().fill(Brand.accentTint)
+                    Brand.control.fill(Brand.secondary)
                     Image(systemName: unlock.done ? "lock.open.fill" : "lock.fill")
                         .font(.system(size: 17, weight: .medium))
-                        .foregroundStyle(Brand.accent)
+                        .foregroundStyle(unlock.done ? Brand.ok : Brand.foreground)
                 }
                 .frame(width: 40, height: 40)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(unlock.done ? "\(unlock.owner) is unlocked" : "Unlock \(unlock.owner)")
-                        .font(.sans(17, .semibold)).tracking(-0.3)
+                        .font(.serif(22))
                     Text(subtitle).font(.sans(12)).foregroundStyle(Brand.muted)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -206,15 +206,15 @@ struct UnlockForm: View {
                 SectionLabel(text: "Encryption password")
                 if let file = unlock.keyFile {
                     HStack {
-                        Image(systemName: "key.fill").foregroundStyle(Brand.accent)
+                        Image(systemName: "key.fill").foregroundStyle(Brand.muted)
                         Text(file.lastPathComponent).font(.mono(12)).lineLimit(1).truncationMode(.middle)
                         Spacer()
                         Button("Remove") { unlock.keyFile = nil }.buttonStyle(LinkButtonStyle())
                     }
                     .padding(.horizontal, 10)
-                    .frame(height: 34)
-                    .background(Brand.card, in: Rectangle())
-                    .overlay(Rectangle().strokeBorder(Brand.border))
+                    .frame(height: 36)
+                    .background(Brand.card, in: Brand.control)
+                    .overlay(Brand.control.strokeBorder(Brand.field))
                 } else {
                     secretField("Encryption password")
                 }
@@ -257,8 +257,8 @@ private struct FieldChrome: ViewModifier {
     func body(content: Content) -> some View {
         content
             .padding(.horizontal, 10)
-            .frame(height: 34)
-            .background(Brand.card, in: Rectangle())
-            .overlay(Rectangle().strokeBorder(Brand.border))
+            .frame(height: 36)
+            .background(Brand.card, in: Brand.control)
+            .overlay(Brand.control.strokeBorder(Brand.field))
     }
 }

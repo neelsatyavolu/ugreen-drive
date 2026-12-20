@@ -71,6 +71,8 @@ func (f *FS) OpenFile(ctx context.Context, name string, flag int, _ os.FileMode)
 	switch {
 	case n.t.locked && !n.info.dir:
 		return &noteFile{Reader: bytes.NewReader(lockedNoteText), info: n.info}, nil
+	case n.info.dir && n.local == nil && n.t.isRoot():
+		return &topDir{dirFile{fs: f, ctx: ctx, n: n}}, nil
 	case n.info.dir && n.local == nil:
 		return &dirFile{fs: f, ctx: ctx, n: n}, nil
 	case n.local != nil && n.local.pending:

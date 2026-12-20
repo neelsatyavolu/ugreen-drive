@@ -7,36 +7,35 @@ struct BackupSection: View {
     @ObservedObject var backup: BackupController
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                SectionLabel(text: "Mac backup")
-                Spacer()
+        VStack(alignment: .leading, spacing: 4) {
+            SectionRule("Mac backup") {
                 if backup.isConfigured, !backup.isRunning {
                     Button("Back up now") { backup.runNow() }
                         .buttonStyle(LinkButtonStyle())
                         .font(.sans(12, .medium))
                 }
             }
+            // Rules over boxes: hairline rows.
             VStack(alignment: .leading, spacing: 0) {
                 if !backup.isConfigured {
                     intro
-                    Rectangle().fill(Brand.border).frame(height: 1)
+                    Hairline()
                 }
                 PathRow(symbol: "laptopcomputer", title: "From", value: sourceText,
                         action: "Choose…", enabled: !backup.isRunning) { backup.chooseSource() }
-                Rectangle().fill(Brand.border).frame(height: 1)
+                Hairline()
                 PathRow(symbol: "externaldrive", title: "To", value: destinationText,
                         action: "Choose…", enabled: drive.connectedVolume != nil && !backup.isRunning,
                         help: drive.connectedVolume == nil ? "Connect the Drive first" : nil) { backup.chooseDestination() }
                 if backup.isConfigured {
-                    Rectangle().fill(Brand.border).frame(height: 1)
-                    BackupStatusRow(backup: backup).padding(.horizontal, 12).padding(.vertical, 10)
-                    Rectangle().fill(Brand.border).frame(height: 1)
+                    Hairline()
+                    BackupStatusRow(backup: backup).padding(.vertical, 12)
+                    Hairline()
                     HStack(spacing: 10) {
                         Image(systemName: "clock.arrow.circlepath")
                             .font(.system(size: 12, weight: .medium)).foregroundStyle(Brand.muted).frame(width: 18)
                         VStack(alignment: .leading, spacing: 1) {
-                            Text("Back up every hour").font(.sans(12.5, .medium))
+                            Text("Back up every hour").font(.sans(13, .medium))
                             Text("Files deleted here leave the Drive after a week")
                                 .font(.sans(11)).foregroundStyle(Brand.muted)
                         }
@@ -44,21 +43,18 @@ struct BackupSection: View {
                         Toggle("", isOn: Binding(get: { backup.settings?.automatic ?? true }, set: { backup.setAutomatic($0) }))
                             .toggleStyle(.switch).controlSize(.mini).labelsHidden().tint(Brand.accent)
                     }
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 10)
+                    .padding(.vertical, 12)
                 }
             }
-            .background(Brand.card)
-            .overlay(Rectangle().strokeBorder(Brand.border))
         }
     }
 
     private var intro: some View {
         Text("Copies a folder on this Mac to the Drive every hour. Only new and changed files upload, so it's quick after the first time.")
             .font(.sans(12))
-            .foregroundStyle(Brand.muted)
+            .foregroundStyle(Brand.body)
             .fixedSize(horizontal: false, vertical: true)
-            .padding(12)
+            .padding(.vertical, 12)
     }
 
     private var sourceText: String? {
@@ -87,7 +83,7 @@ private struct PathRow: View {
             Image(systemName: symbol)
                 .font(.system(size: 12, weight: .medium)).foregroundStyle(Brand.muted).frame(width: 18)
             VStack(alignment: .leading, spacing: 1) {
-                Text(title).font(.sans(12.5, .medium))
+                Text(title).font(.sans(13, .medium))
                 Text(value ?? "Not chosen")
                     .font(value == nil ? .sans(11) : .mono(11))
                     .foregroundStyle(Brand.muted)
@@ -101,8 +97,7 @@ private struct PathRow: View {
                 .disabled(!enabled)
                 .help(help ?? "")
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 10)
+        .padding(.vertical, 12)
     }
 }
 
@@ -114,7 +109,7 @@ struct BackupStatusRow: View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 8) {
                 Image(systemName: icon).font(.system(size: 11, weight: .semibold)).foregroundStyle(tint)
-                Text(title).font(.sans(12.5, .medium)).lineLimit(1)
+                Text(title).font(.sans(13, .medium)).lineLimit(1)
                 Spacer(minLength: 6)
                 if backup.isRunning {
                     Button("Stop") { backup.cancel() }.buttonStyle(LinkButtonStyle()).font(.sans(11.5, .medium))
@@ -131,7 +126,7 @@ struct BackupStatusRow: View {
             }
             if let detail {
                 Text(detail)
-                    .font(isError ? .sans(11) : .mono(10.5))
+                    .font(isError ? .sans(11) : .mono(11))
                     .foregroundStyle(isError ? Brand.danger : Brand.muted)
                     .lineLimit(2)
                     .truncationMode(.middle)
@@ -153,7 +148,7 @@ struct BackupStatusRow: View {
 
     private var tint: Color {
         if backup.isRunning || backup.lastOutcome == nil { return Brand.foreground }
-        return isError ? Brand.danger : Brand.accent
+        return isError ? Brand.danger : Brand.ok
     }
 
     private var title: String {
@@ -205,10 +200,8 @@ struct BackupMenuRow: View {
     @ObservedObject var backup: BackupController
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                SectionLabel(text: "Mac backup")
-                Spacer()
+        VStack(alignment: .leading, spacing: 4) {
+            SectionRule("Mac backup") {
                 if backup.isConfigured, !backup.isRunning {
                     Button("Back up now") { backup.runNow() }
                         .buttonStyle(LinkButtonStyle())
@@ -221,10 +214,7 @@ struct BackupMenuRow: View {
             }
             if backup.isConfigured {
                 BackupStatusRow(backup: backup)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 9)
-                    .background(Brand.card)
-                    .overlay(Rectangle().strokeBorder(Brand.border))
+                    .padding(.vertical, 8)
             }
         }
     }

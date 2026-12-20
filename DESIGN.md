@@ -4,7 +4,7 @@ The web app follows **Drive Ledger**, a version of the Ledger system (warm paper
 
 A file browser is a tool, so the screen leads with the **instrument** register: Geist for controls, Geist Mono for every size, date, count and column header. Newsreader is for the few things a person reads: the drive name, the folder title, sign-in and empty-state headings, dialog titles.
 
-The Mac app (`mac/`, `Theme.swift`) uses the same colors and 4px corners. It has no Newsreader; its headings stay in Geist Mono.
+The Mac app (`mac/`, `Theme.swift`) uses the same tokens: 4px controls, 6px panels, rules over boxes, Newsreader for the wordmark and headlines, Geist for UI text, Geist Mono for numbers, paths and sentence-case labels. It bundles all three fonts (SIL OFL) in `mac/Resources/Fonts`. Status dots use `ok`/`danger`; blue stays on links and switches. The wordmark is the Drive's name alone in Newsreader, with no mark. The diagnostics block in Help is a dark code well in both themes.
 
 ## Color
 

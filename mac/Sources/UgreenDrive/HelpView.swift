@@ -63,8 +63,8 @@ struct HelpView: View {
     private var header: some View {
         HStack(alignment: .center, spacing: 10) {
             VStack(alignment: .leading, spacing: 6) {
-                Wordmark(name: drive.driveName, size: 15)
-                Text("Help · version \(DriveController.appVersion)").font(.mono(11)).foregroundStyle(Brand.muted)
+                Wordmark(name: drive.driveName, size: 19)
+                Text("Help · version \(DriveController.appVersion)").font(.mono(12)).foregroundStyle(Brand.muted)
             }
             Spacer()
             StatePill(drive: drive)
@@ -72,16 +72,16 @@ struct HelpView: View {
     }
 
     private var setupCard: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            SectionLabel(text: "Your setup")
+        VStack(alignment: .leading, spacing: 12) {
+            SectionRule("Your setup")
+            // A code well: stays dark in both themes.
             Text(drive.diagnostics())
-                .font(.mono(11))
+                .font(.mono(12))
                 .textSelection(.enabled)
-                .foregroundStyle(Brand.muted)
+                .foregroundStyle(Color(nsColor: .hex(0xF2F0EA, alpha: 0.86)))
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(12)
-                .background(Brand.card)
-                .overlay(Rectangle().strokeBorder(Brand.border))
+                .padding(16)
+                .background(Brand.deep, in: Brand.panel)
             HStack(spacing: 8) {
                 Button(copied ? "Copied" : "Copy diagnostics") {
                     drive.copyDiagnostics()
@@ -114,7 +114,7 @@ private struct HelpSection<Content: View>: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text(title.uppercased()).font(.mono(13, .semibold)).tracking(0.8)
+            Text(title).font(.serif(20))
             VStack(alignment: .leading, spacing: 10) { content }
         }
     }
@@ -132,10 +132,10 @@ private struct NumberedStep: View {
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 10) {
             Text("\(number)")
-                .font(.mono(10.5, .medium))
+                .font(.mono(11, .medium))
                 .foregroundStyle(Brand.onBrand)
                 .frame(width: 20, height: 20)
-                .background(Brand.fill, in: Rectangle())
+                .background(Brand.fill, in: Brand.control)
                 .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 4 }
             Text(text).font(.sans(12.5)).fixedSize(horizontal: false, vertical: true)
         }
@@ -176,7 +176,7 @@ private struct FAQItem: View {
         VStack(alignment: .leading, spacing: 0) {
             Button { withAnimation(.easeOut(duration: 0.15)) { open.toggle() } } label: {
                 HStack {
-                    Text(question).font(.sans(12.5, .medium))
+                    Text(question).font(.sans(13, .medium))
                     Spacer()
                     Image(systemName: "chevron.down")
                         .font(.system(size: 10, weight: .semibold))
@@ -197,7 +197,7 @@ private struct FAQItem: View {
                     .padding(.bottom, 12)
             }
         }
-        .background(Brand.card)
-        .overlay(Rectangle().strokeBorder(Brand.border))
+        .background(Brand.card, in: Brand.panel)
+        .overlay(Brand.panel.strokeBorder(Brand.border))
     }
 }

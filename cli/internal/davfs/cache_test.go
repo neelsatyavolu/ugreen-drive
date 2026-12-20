@@ -18,6 +18,7 @@ import (
 type slowDrive struct {
 	meDelay, listDelay atomic.Int64 // nanoseconds
 	meCalls, listCalls atomic.Int32
+	usageCalls         atomic.Int32
 	mu                 sync.Mutex
 	items              []api.Entry // the folder "Documents" in share S
 }
@@ -42,6 +43,9 @@ func newSlowDrive(t *testing.T) (*slowDrive, *FS) {
 				items = []api.Entry{{Name: "Documents", Path: "Documents", IsDir: true}}
 			}
 			json.NewEncoder(w).Encode(map[string]any{"path": r.URL.Query().Get("path"), "items": items})
+		case "/api/usage":
+			d.usageCalls.Add(1)
+			json.NewEncoder(w).Encode(map[string]any{"total": 1000, "used": 400, "free": 600, "scope": "volume"})
 		default:
 			http.NotFound(w, r)
 		}

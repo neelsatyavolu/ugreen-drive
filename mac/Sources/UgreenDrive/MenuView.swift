@@ -8,7 +8,7 @@ struct MenuView: View {
     var body: some View {
         VStack(spacing: 0) {
             MenuHeader(drive: drive)
-            VStack(alignment: .leading, spacing: 16) {
+            VStack(alignment: .leading, spacing: 24) {
                 if drive.hasServer {
                     HeroCard(drive: drive)
                     if let message = drive.message { Banner(text: message) }
@@ -37,18 +37,19 @@ private struct MenuHeader: View {
 
     var body: some View {
         HStack(alignment: .center, spacing: 8) {
-            Wordmark(name: drive.driveName, size: 13)
+            Wordmark(name: drive.driveName, size: 17)
             Spacer()
             StatePill(drive: drive)
         }
         .padding(.horizontal, 16)
-        .padding(.vertical, 12)
-        .background(Brand.card)
+        .frame(height: 52)
+        .background(Brand.background)
         .overlay(alignment: .bottom) { Rectangle().fill(Brand.border).frame(height: 1) }
     }
 }
 
-/// Short state label with a tone: green when connected, danger on problems.
+/// Short state chip: a state dot (green when connected, red on problems),
+/// mono text, hairline border, full radius.
 struct StatePill: View {
     @ObservedObject var drive: DriveController
 
@@ -56,12 +57,12 @@ struct StatePill: View {
         let (text, tone) = drive.summary
         HStack(spacing: 6) {
             Circle().fill(tone.color).frame(width: 6, height: 6)
-            Text(text).font(.sans(11, .medium))
+            Text(text).font(.mono(12))
         }
-        .foregroundStyle(tone == .idle ? Brand.muted : tone.color)
-        .padding(.horizontal, 8)
-        .padding(.vertical, 4)
-        .background(tone.tint, in: Rectangle())
+        .foregroundStyle(tone == .problem ? Brand.danger : Brand.foreground)
+        .padding(.horizontal, 10)
+        .frame(height: 24)
+        .overlay(Capsule().strokeBorder(Brand.borderStrong))
     }
 }
 
@@ -70,19 +71,14 @@ enum Tone: Equatable {
 
     var color: Color {
         switch self {
-        case .ok: return Brand.accent
+        case .ok: return Brand.ok
         case .problem: return Brand.danger
         case .busy, .idle: return Brand.muted
         }
     }
 
-    var tint: Color {
-        switch self {
-        case .ok: return Brand.accentTint
-        case .problem: return Brand.dangerTint
-        case .busy, .idle: return Brand.secondary
-        }
-    }
+    /// Icon wells stay neutral: state shows in the icon's color, never the surface.
+    var tint: Color { Brand.secondary }
 }
 
 extension DriveController {
@@ -108,7 +104,7 @@ struct HeroCard: View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(spacing: 12) {
                 ZStack {
-                    Rectangle().fill(tone.tint)
+                    Brand.control.fill(tone.tint)
                     if busy {
                         ProgressView().controlSize(.small)
                     } else {
@@ -119,9 +115,9 @@ struct HeroCard: View {
                 }
                 .frame(width: 40, height: 40)
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(title).font(.sans(15, .semibold)).tracking(-0.2)
+                    Text(title).font(.serif(20))
                     Text(subtitle)
-                        .font(subtitleIsData ? .mono(11) : .sans(12))
+                        .font(subtitleIsData ? .mono(12) : .sans(12))
                         .foregroundStyle(failed ? Brand.danger : Brand.muted)
                         .lineLimit(3)
                         .fixedSize(horizontal: false, vertical: true)
@@ -130,10 +126,10 @@ struct HeroCard: View {
             }
             actions
         }
-        .padding(14)
+        .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Brand.card)
-        .overlay(Rectangle().strokeBorder(Brand.border))
+        .background(Brand.card, in: Brand.panel)
+        .overlay(Brand.panel.strokeBorder(Brand.border))
     }
 
     private var tone: Tone { drive.summary.1 }
@@ -210,11 +206,12 @@ struct Banner: View {
     var body: some View {
         HStack(alignment: .top, spacing: 8) {
             Image(systemName: "exclamationmark.circle").foregroundStyle(Brand.danger)
-            Text(text).font(.sans(12)).fixedSize(horizontal: false, vertical: true)
+            Text(text).font(.sans(12)).foregroundStyle(Brand.body).fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
         }
-        .padding(10)
-        .background(Brand.dangerTint, in: Rectangle())
+        .padding(12)
+        .background(Brand.card, in: Brand.panel)
+        .overlay(Brand.panel.strokeBorder(Brand.border))
     }
 }
 
@@ -227,11 +224,10 @@ struct Onboarding: View {
         VStack(alignment: .leading, spacing: 16) {
             StepMarkers(current: 0)
             VStack(alignment: .leading, spacing: 6) {
-                Text("YOUR DRIVE, IN FINDER.")
-                    .font(.mono(17, .semibold))
-                    .tracking(0.6)
+                Text("Your Drive, in Finder.")
+                    .font(.serif(24))
                 Text("Browse, open and save files on your Ugreen NAS like any folder on your Mac. You sign in with your NAS account.")
-                    .font(.sans(12.5))
+                    .font(.sans(13))
                     .foregroundStyle(Brand.muted)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -241,9 +237,9 @@ struct Onboarding: View {
                     .textFieldStyle(.plain)
                     .font(.mono(12.5))
                     .padding(.horizontal, 10)
-                    .frame(height: 34)
-                    .background(Brand.card, in: Rectangle())
-                    .overlay(Rectangle().strokeBorder(Brand.border))
+                    .frame(height: 36)
+                    .background(Brand.card, in: Brand.control)
+                    .overlay(Brand.control.strokeBorder(Brand.field))
                     .onSubmit { drive.setServer(address) }
             }
             Button("Continue") { drive.setServer(address) }
@@ -266,9 +262,9 @@ private struct StepMarkers: View {
                         .font(.mono(10, .medium))
                         .foregroundStyle(index == current ? Brand.onBrand : Brand.muted)
                         .frame(width: 18, height: 18)
-                        .background(index == current ? Brand.fill : Brand.secondary, in: Rectangle())
+                        .background(index == current ? Brand.fill : Brand.secondary, in: Brand.control)
                     Text(step)
-                        .font(.sans(11, index == current ? .semibold : .regular))
+                        .font(.sans(11, index == current ? .medium : .regular))
                         .lineLimit(1)
                         .fixedSize()
                         .foregroundStyle(index == current ? Brand.foreground : Brand.muted)
@@ -330,7 +326,7 @@ private struct MenuFooter: View {
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 10)
-        .background(Brand.card)
+        .background(Brand.background)
         .overlay(alignment: .top) { Rectangle().fill(Brand.border).frame(height: 1) }
     }
 }

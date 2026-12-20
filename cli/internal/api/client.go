@@ -261,6 +261,20 @@ func (c *Client) Me(ctx context.Context) (Me, error) {
 	return me, err
 }
 
+// Usage is the capacity of the share's storage (GET /api/usage), in bytes.
+type Usage struct {
+	Total int64 `json:"total"`
+	Used  int64 `json:"used"`
+	Free  int64 `json:"free"`
+}
+
+// Usage returns how full the share's storage is.
+func (c *Client) Usage(ctx context.Context) (Usage, error) {
+	var u Usage
+	err := c.getJSON(ctx, "/api/usage", nil, &u)
+	return u, err
+}
+
 // List returns the contents of a folder.
 func (c *Client) List(ctx context.Context, dir string) (Listing, error) {
 	var listing Listing
