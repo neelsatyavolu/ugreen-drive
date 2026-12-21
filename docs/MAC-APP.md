@@ -28,7 +28,7 @@ An encrypted personal folder shows a lock under **Shares**; click it to unlock w
 
 ## Mac backup
 
-Once you're signed in, the window has a **Mac backup** section. Add one or more folders under **From** with **Add folders…** (⌘-click to pick several; your home folder backs up everything) and choose **To** (a folder in one of your writable shares, picked in the mounted volume), and it runs:
+Once you're signed in, the window has a **Mac backup** section. Add one or more folders under **From** with **Add folders…** (⌘-click to pick several; your home folder backs up everything) and choose **To** (a folder in one of your writable shares, picked in the app from the Drive itself, with **New Folder**; it doesn't need the Finder volume), and it runs:
 
 - **Several folders, one Drive folder:** each Mac folder gets its own subfolder in **To**, named after it (`Documents`, `Photos`). Two folders with the same name get their parent's name added (`Photos (Pictures)`). A folder can't be added twice or inside one already in the list. The folders back up one after another; one that fails doesn't stop the rest, and each shows its own last result. Removing a folder stops its backup; what it already put on the Drive stays.
 - **Set up before there could be several folders:** that folder keeps backing up straight into **To** with the state it already has, so nothing moves or uploads again. Folders added next to it get subfolders that don't clash with what it puts there.

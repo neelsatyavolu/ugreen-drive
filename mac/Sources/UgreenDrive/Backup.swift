@@ -66,6 +66,8 @@ final class BackupController: ObservableObject {
     @Published private(set) var sourceOutcomes: [String: Outcome] = [:]
     /// The folder being backed up now, while a run goes through the list.
     @Published private(set) var current: Source?
+    /// The in-app Drive folder picker is open.
+    @Published var choosingDestination = false
 
     private weak var drive: DriveController?
     private var timer: Timer?
@@ -350,37 +352,20 @@ final class BackupController: ObservableObject {
         return queue + added.filter { !known.contains($0.path) && $0.path != current?.path }
     }
 
-    /// Pick where on the Drive it goes, in the mounted volume.
+    /// Pick where on the Drive it goes: DriveFolderPicker, inside the app.
     func chooseDestination() {
-        guard let drive, let volume = drive.connectedVolume else { return }
-        let panel = NSOpenPanel()
-        panel.canChooseDirectories = true
-        panel.canChooseFiles = false
-        panel.canCreateDirectories = true
-        panel.allowsMultipleSelection = false
-        panel.prompt = "Back Up Here"
-        panel.message = "Choose a folder on the Drive for the backup (New Folder makes one)."
-        panel.directoryURL = volume
-        present(panel) { [weak self] panel in
-            if let url = panel.url { self?.setDestination(url, volume: volume) }
-        }
+        choosingDestination = true
     }
 
-    private func setDestination(_ url: URL, volume: URL) {
-        guard let drive else { return }
-        guard let (shareName, remote) = Self.destination(url.standardizedFileURL.path, volume: volume.standardizedFileURL.path),
-              let share = drive.status.shares.first(where: { $0.name == shareName }) else {
-            drive.showMessage("Choose a folder inside one of your shares on the Drive.")
-            return
-        }
+    func setDestination(share: DriveStatus.Share, path: String) {
         guard share.canWrite else {
-            drive.showMessage("\(share.name) is read-only for you. Choose a share you can save to.")
+            drive?.showMessage("\(share.name) is read-only for you. Choose a share you can save to.")
             return
         }
         update {
             $0.shareID = share.id
             $0.shareName = share.name
-            $0.remotePath = remote
+            $0.remotePath = path
         }
     }
 

@@ -25,8 +25,8 @@ struct BackupSection: View {
                 SourceList(backup: backup)
                 Rectangle().fill(Brand.border).frame(height: 1)
                 PathRow(symbol: "externaldrive", title: "To", value: destinationText,
-                        action: "Choose…", enabled: drive.connectedVolume != nil,
-                        help: drive.connectedVolume == nil ? "Connect the Drive first" : nil) { backup.chooseDestination() }
+                        action: "Choose…", enabled: !drive.status.shares.isEmpty,
+                        help: drive.status.shares.isEmpty ? "Sign in to the Drive first" : nil) { backup.chooseDestination() }
                 if backup.isConfigured {
                     Rectangle().fill(Brand.border).frame(height: 1)
                     BackupStatusRow(backup: backup).padding(.horizontal, 12).padding(.vertical, 10)
@@ -59,6 +59,9 @@ struct BackupSection: View {
             }
             .background(Brand.card)
             .overlay(Rectangle().strokeBorder(Brand.border))
+        }
+        .sheet(isPresented: $backup.choosingDestination) {
+            DriveFolderPicker(drive: drive, backup: backup) { backup.choosingDestination = false }
         }
     }
 

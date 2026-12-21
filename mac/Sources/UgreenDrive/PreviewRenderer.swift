@@ -33,6 +33,13 @@ enum PreviewRenderer {
                        to: dir.appendingPathComponent("\(name)-\(dark ? "dark" : "light").png"), dark: dark)
             }
         }
+        if let main = help.status.shares.first(where: { $0.canWrite }) {
+            for dark in [true, false] {
+                render(DriveFolderPicker(drive: help, backup: help.backup, close: {},
+                                         preset: (main, "Backups", ["Archive", "MacBook", "Old laptop"])),
+                       to: dir.appendingPathComponent("picker-\(dark ? "dark" : "light").png"), dark: dark)
+            }
+        }
         for dark in [true, false] {
             render(MainWindowView(drive: help), to: dir.appendingPathComponent("window-\(dark ? "dark" : "light").png"), dark: dark)
         }
