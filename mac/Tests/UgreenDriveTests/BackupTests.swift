@@ -49,6 +49,10 @@ final class BackupTests: XCTestCase {
         XCTAssertFalse(BackupController.isDue(lastAttempt: now.addingTimeInterval(-1800), now: now))
         XCTAssertTrue(BackupController.isDue(lastAttempt: now.addingTimeInterval(-3600), now: now))
         XCTAssertTrue(BackupController.isDue(lastAttempt: now.addingTimeInterval(600), now: now), "clock moved back")
+        // A chosen schedule.
+        XCTAssertTrue(BackupController.isDue(lastAttempt: now.addingTimeInterval(-900), now: now, every: 900))
+        XCTAssertFalse(BackupController.isDue(lastAttempt: now.addingTimeInterval(-3600 * 6), now: now, every: 86400))
+        XCTAssertTrue(BackupController.isDue(lastAttempt: now.addingTimeInterval(-86400), now: now, every: 86400))
     }
 
     func testReadsTheCLIResult() throws {

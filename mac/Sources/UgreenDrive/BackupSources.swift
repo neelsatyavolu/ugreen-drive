@@ -75,7 +75,7 @@ extension BackupController {
 }
 
 extension BackupController.Settings {
-    private enum CodingKeys: String, CodingKey { case sources, source, shareID, shareName, remotePath, automatic }
+    private enum CodingKeys: String, CodingKey { case sources, source, shareID, shareName, remotePath, automatic, everyMinutes }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -83,6 +83,7 @@ extension BackupController.Settings {
         shareName = try c.decodeIfPresent(String.self, forKey: .shareName) ?? ""
         remotePath = try c.decodeIfPresent(String.self, forKey: .remotePath) ?? ""
         automatic = try c.decodeIfPresent(Bool.self, forKey: .automatic) ?? true
+        everyMinutes = max(5, try c.decodeIfPresent(Int.self, forKey: .everyMinutes) ?? 60)
         if let list = try c.decodeIfPresent([BackupController.Source].self, forKey: .sources) {
             sources = list
         } else if let single = try c.decodeIfPresent(String.self, forKey: .source), !single.isEmpty {
@@ -101,5 +102,6 @@ extension BackupController.Settings {
         try c.encode(shareName, forKey: .shareName)
         try c.encode(remotePath, forKey: .remotePath)
         try c.encode(automatic, forKey: .automatic)
+        try c.encode(everyMinutes, forKey: .everyMinutes)
     }
 }

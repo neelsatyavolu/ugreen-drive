@@ -35,13 +35,23 @@ struct BackupSection: View {
                         Image(systemName: "clock.arrow.circlepath")
                             .font(.system(size: 12, weight: .medium)).foregroundStyle(Brand.muted).frame(width: 18)
                         VStack(alignment: .leading, spacing: 1) {
-                            Text("Back up every hour").font(.lexend(12.5, .medium))
+                            Text("Back up automatically").font(.lexend(12.5, .medium))
                             Text("Files deleted here leave the Drive after a week")
                                 .font(.lexend(11)).foregroundStyle(Brand.muted)
                         }
                         Spacer(minLength: 8)
-                        Toggle("", isOn: Binding(get: { backup.settings?.automatic ?? true }, set: { backup.setAutomatic($0) }))
-                            .toggleStyle(.switch).controlSize(.mini).labelsHidden().tint(Brand.fill)
+                        Menu {
+                            ForEach(BackupController.frequencies, id: \.minutes) { option in
+                                Button(option.label) { backup.setFrequency(minutes: option.minutes) }
+                            }
+                            Divider()
+                            Button("Only when I click Back up now") { backup.setFrequency(minutes: nil) }
+                        } label: {
+                            Text(BackupController.frequencyLabel(backup.settings)).font(.lexend(12, .medium))
+                        }
+                        .menuStyle(.borderlessButton)
+                        .fixedSize()
+                        .accessibilityLabel("How often to back up")
                     }
                     .padding(.horizontal, 12)
                     .padding(.vertical, 10)
@@ -53,7 +63,7 @@ struct BackupSection: View {
     }
 
     private var intro: some View {
-        Text("Copies folders on this Mac into one folder on the Drive every hour. Only new and changed files upload, so it's quick after the first time.")
+        Text("Copies folders on this Mac into one folder on the Drive, every hour unless you change it. Only new and changed files upload, so it's quick after the first time.")
             .font(.lexend(12))
             .foregroundStyle(Brand.muted)
             .fixedSize(horizontal: false, vertical: true)

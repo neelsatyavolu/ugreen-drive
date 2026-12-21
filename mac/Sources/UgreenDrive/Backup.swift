@@ -1,7 +1,7 @@
 import AppKit
 import Combine
 
-/// Mac backup: copies folders on this Mac into one Drive folder every hour with `ugd backup`. The
+/// Mac backup: copies folders on this Mac into one Drive folder on a schedule (hourly unless changed) with `ugd backup`. The
 /// CLI remembers what it sent, so a run where little changed only walks the
 /// local folder. Files deleted here are moved to the share's Recycle bin once
 /// they've stayed deleted for a week.
@@ -13,7 +13,13 @@ final class BackupController: ObservableObject {
         var shareName: String  // folder name at the volume root, for display
         var remotePath: String // inside the share; "" = share root
         var automatic = true
+        var everyMinutes = 60  // how often, when automatic
     }
+
+    /// The schedules the window offers.
+    nonisolated static let frequencies: [(minutes: Int, label: String)] = [
+        (15, "Every 15 minutes"), (60, "Every hour"), (360, "Every 6 hours"), (1440, "Once a day"),
+    ]
 
     enum Phase: String { case scanning, checking, uploading, deleting }
 
@@ -105,15 +111,15 @@ final class BackupController: ObservableObject {
 
     // MARK: Running
 
-    /// Hourly (checked every minute, so it also catches up after sleep).
+    /// On its schedule (checked every minute, so it also catches up after sleep).
     func runIfDue(now: Date = Date()) {
         guard isConfigured, let settings, settings.automatic, available, drive?.status.online != false else { return }
-        if Self.isDue(lastAttempt: lastAttempt, now: now) { runNow() }
+        if Self.isDue(lastAttempt: lastAttempt, now: now, every: TimeInterval(settings.everyMinutes) * 60) { runNow() }
     }
 
-    nonisolated static func isDue(lastAttempt: Date?, now: Date) -> Bool {
+    nonisolated static func isDue(lastAttempt: Date?, now: Date, every: TimeInterval = interval) -> Bool {
         guard let lastAttempt else { return true }
-        return now.timeIntervalSince(lastAttempt) >= interval || now < lastAttempt
+        return now.timeIntervalSince(lastAttempt) >= every || now < lastAttempt
     }
 
     var available: Bool { drive?.backupAvailable == true }
@@ -379,6 +385,19 @@ final class BackupController: ObservableObject {
         update { $0.automatic = on }
     }
 
+    /// minutes nil = only when asked (Back up now).
+    func setFrequency(minutes: Int?) {
+        update {
+            $0.automatic = minutes != nil
+            if let minutes { $0.everyMinutes = minutes }
+        }
+    }
+
+    nonisolated static func frequencyLabel(_ settings: Settings?) -> String {
+        guard let settings, settings.automatic else { return "Only when I click Back up now" }
+        return frequencies.first { $0.minutes == settings.everyMinutes }?.label ?? "Every \(settings.everyMinutes) minutes"
+    }
+
     /// Changes the settings; a new folder pair starts a fresh backup state.
     private func update(_ change: (inout Settings) -> Void) {
         let before = settings
@@ -433,7 +452,7 @@ final class BackupController: ObservableObject {
         let last = lastOutcome.map { o in
             "last \(Formatting.time(o.finishedAt)): \(o.uploaded) uploaded, \(o.failed) failed" + (o.error.map { " — \($0)" } ?? "")
         } ?? "never run"
-        return "\(settings.sources.count) folder(s), \(settings.automatic ? "hourly" : "manual"), \(last)"
+        return "\(settings.sources.count) folder(s), \(settings.automatic ? "every \(settings.everyMinutes) min" : "manual"), \(last)"
     }
 
     #if DEBUG
