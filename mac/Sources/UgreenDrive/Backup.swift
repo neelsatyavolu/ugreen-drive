@@ -69,6 +69,9 @@ final class BackupController: ObservableObject {
     /// opened on the Drive volume can take a while (the volume is still being
     /// mounted, a slow network), and the app must keep responding meanwhile.
     private var picker: NSOpenPanel?
+    /// The running pass is being thrown away (To changed mid-run): its results
+    /// describe the old folder, and a fresh run starts when it has stopped.
+    private var discardRun = false
     private var runVerify = false
     private var runAllOK = true
     private let defaults = UserDefaults.standard
@@ -209,6 +212,13 @@ final class BackupController: ObservableObject {
 
     private func finished(source: Source, status: Int32, stdout: Data, stderrTail: String) {
         process = nil
+        if discardRun || !(settings?.sources.contains { $0.path == source.path } ?? false) {
+            // Removed while it ran (or To changed): nothing to report. The CLI
+            // has let go of its state file now, so a removed folder's can go.
+            if !discardRun { try? FileManager.default.removeItem(at: Self.stateFile(named: source.stateName)) }
+            runNext()
+            return
+        }
         // A result on stdout covers partial runs too (some files failed).
         var outcome = Self.outcome(stdout: stdout, at: Date())
             ?? Outcome(finishedAt: Date(), error: CLIError.from(status: status, stderr: Data(stderrTail.utf8)).localizedDescription)
@@ -231,11 +241,19 @@ final class BackupController: ObservableObject {
 
     private func finishRun() {
         let stopped = cancelled
+        let restart = discardRun
         cancelled = false
+        discardRun = false
         queue = []
         isRunning = false
         phase = nil
         current = nil
+        if restart {
+            // To changed mid-run: start over with the new folder.
+            lastAttempt = nil
+            runIfDue()
+            return
+        }
         if runAllOK && !stopped && runVerify { lastVerify = Date() }
         if let combined = Self.combined(runResults, at: Date()) { record(combined) }
         if drive?.isTransferring == false { drive?.updater.transfersIdle() }
@@ -298,12 +316,29 @@ final class BackupController: ObservableObject {
     }
 
     /// Stop backing up a folder. What it already put on the Drive stays there.
+    /// Works mid-run too: a waiting folder leaves the queue, and the one
+    /// backing up now stops and the run goes on with the next.
     func removeSource(_ source: Source) {
-        guard !isRunning else { return }
         update { $0.sources.removeAll { $0.path == source.path } }
         sourceOutcomes[source.path] = nil
         Self.save(sourceOutcomes, key: "backupSourceOutcomes")
-        try? FileManager.default.removeItem(at: Self.stateFile(named: source.stateName))
+        queue = Self.queue(queue, removing: source.path)
+        if isRunning, current?.path == source.path {
+            // Its state file goes once the CLI has stopped (finished(source:)).
+            if let process, process.isRunning { process.interrupt() }
+        } else {
+            try? FileManager.default.removeItem(at: Self.stateFile(named: source.stateName))
+        }
+    }
+
+    nonisolated static func queue(_ queue: [Source], removing path: String) -> [Source] {
+        queue.filter { $0.path != path }
+    }
+
+    /// Folders added mid-run join the end of the running pass.
+    nonisolated static func queue(_ queue: [Source], current: Source?, adding added: [Source], before: Settings?) -> [Source] {
+        let known = Set((before?.sources ?? []).map(\.path))
+        return queue + added.filter { !known.contains($0.path) && $0.path != current?.path }
     }
 
     /// Pick where on the Drive it goes, in the mounted volume.
@@ -346,12 +381,21 @@ final class BackupController: ObservableObject {
 
     /// Changes the settings; a new folder pair starts a fresh backup state.
     private func update(_ change: (inout Settings) -> Void) {
-        guard !isRunning else { return } // a run's result belongs to the folders it started with
         let before = settings
         var next = before ?? Settings(sources: [], shareID: "", shareName: "", remotePath: "")
         change(&next)
         settings = next
         Self.save(next, key: "backupSettings")
+        if isRunning {
+            if Self.pairChanged(before, next) {
+                // A new Drive folder: stop this pass; finishRun starts over.
+                discardRun = true
+                queue = []
+                if let process, process.isRunning { process.interrupt() }
+            } else {
+                queue = Self.queue(queue, current: current, adding: next.sources, before: before)
+            }
+        }
         if Self.pairChanged(before, next) {
             // A new Drive folder: the old results don't describe it, and it runs right away.
             lastOutcome = nil
@@ -361,8 +405,9 @@ final class BackupController: ObservableObject {
             lastAttempt = nil
             lastVerify = nil
             runIfDue()
-        } else if Self.sourcesAdded(before, next) {
+        } else if Self.sourcesAdded(before, next), !isRunning {
             // A new folder backs up right away; the others only check for changes.
+            // (Mid-run it joined the running pass above.)
             lastAttempt = nil
             runIfDue()
         }

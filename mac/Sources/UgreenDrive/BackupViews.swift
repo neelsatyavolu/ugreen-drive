@@ -25,7 +25,7 @@ struct BackupSection: View {
                 SourceList(backup: backup)
                 Rectangle().fill(Brand.border).frame(height: 1)
                 PathRow(symbol: "externaldrive", title: "To", value: destinationText,
-                        action: "Choose…", enabled: drive.connectedVolume != nil && !backup.isRunning,
+                        action: "Choose…", enabled: drive.connectedVolume != nil,
                         help: drive.connectedVolume == nil ? "Connect the Drive first" : nil) { backup.chooseDestination() }
                 if backup.isConfigured {
                     Rectangle().fill(Brand.border).frame(height: 1)
@@ -83,7 +83,6 @@ private struct SourceList: View {
                 Button(sources.isEmpty ? "Choose…" : "Add folders…") { backup.addSources() }
                     .buttonStyle(LinkButtonStyle())
                     .font(.lexend(12, .medium))
-                    .disabled(backup.isRunning)
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 10)
@@ -129,7 +128,6 @@ private struct SourceRow: View {
             }
             .buttonStyle(.plain)
             .foregroundStyle(Brand.muted)
-            .disabled(backup.isRunning)
             .help("Stop backing up this folder. What's already on the Drive stays there.")
             .accessibilityLabel("Remove \(BackupController.display(source.path))")
         }

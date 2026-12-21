@@ -117,4 +117,17 @@ final class BackupOutcomeTests: XCTestCase {
         XCTAssertTrue(BackupController.sourcesAdded(a, more))
         XCTAssertFalse(BackupController.sourcesAdded(more, a))
     }
+
+    func testFoldersCanChangeWhileABackupRuns() {
+        func src(_ p: String) -> BackupController.Source { .init(path: p, folder: "", stateName: p) }
+        let a = src("/Users/me/A"), b = src("/Users/me/B"), c = src("/Users/me/C"), d = src("/Users/me/D")
+        let before = BackupController.Settings(sources: [a, b, c], shareID: "s", shareName: "Main", remotePath: "Backups")
+        // A is backing up, B and C wait.
+        XCTAssertEqual(BackupController.queue([b, c], removing: b.path).map(\.path), [c.path])
+        XCTAssertEqual(BackupController.queue([b, c], removing: a.path).map(\.path), [b.path, c.path])
+        var after = before
+        after.sources.append(d)
+        XCTAssertEqual(BackupController.queue([b, c], current: a, adding: after.sources, before: before).map(\.path),
+                       [b.path, c.path, d.path], "an added folder joins the end of the run, once")
+    }
 }
