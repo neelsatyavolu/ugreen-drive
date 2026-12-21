@@ -112,6 +112,27 @@ chmod 600 "$ENVF"
 [ -z "$PUBLIC_URL" ] || say public_url info "$PUBLIC_URL"
 say files ok "Wrote $PROJECT_PATH/compose.yaml and .env"
 
+# Tunnel buffers -----------------------------------------------------------------
+# cloudflared speaks QUIC, which wants 7.5 MB UDP socket buffers; UGOS caps them
+# at 4 MB, which held remote downloads to about 22 MiB/s per stream. Raise the
+# cap (never lower it) now and on every boot. The container uses the host
+# network, so the host setting is what cloudflared gets.
+UDP_BUF=7500000
+raised=""
+for key in rmem_max wmem_max; do
+  f="$R/proc/sys/net/core/$key"
+  cur="$(cat "$f" 2>/dev/null || echo 0)"
+  [ "$cur" -ge "$UDP_BUF" ] 2>/dev/null && continue
+  if echo "$UDP_BUF" > "$f" 2>/dev/null; then raised="$raised net.core.$key"; fi
+done
+if [ -n "$raised" ]; then
+  mkdir -p "$R/etc/sysctl.d" \
+    && printf '# Set by ugd install: UDP buffers for the Cloudflare tunnel (QUIC).\nnet.core.rmem_max = %s\nnet.core.wmem_max = %s\n' "$UDP_BUF" "$UDP_BUF" \
+      > "$R/etc/sysctl.d/90-ugreen-drive-tunnel.conf" \
+    && say buffers ok "Raised UDP buffers for the tunnel:$raised" \
+    || say buffers warn "Raised UDP buffers until the next reboot (couldn't write /etc/sysctl.d)"
+fi
+
 # Start --------------------------------------------------------------------------
 cd "$R$PROJECT_PATH" || die files "Couldn't open $PROJECT_PATH."
 say pull info "Downloading $IMAGE (a minute or two the first time)"
