@@ -118,19 +118,29 @@ say files ok "Wrote $PROJECT_PATH/compose.yaml and .env"
 # cap (never lower it) now and on every boot. The container uses the host
 # network, so the host setting is what cloudflared gets.
 UDP_BUF=7500000
-raised=""
+raised=""; persist=""; vals=""
 for key in rmem_max wmem_max; do
   f="$R/proc/sys/net/core/$key"
   cur="$(cat "$f" 2>/dev/null || echo 0)"
-  [ "$cur" -ge "$UDP_BUF" ] 2>/dev/null && continue
-  if echo "$UDP_BUF" > "$f" 2>/dev/null; then raised="$raised net.core.$key"; fi
+  if [ "$cur" -lt "$UDP_BUF" ] 2>/dev/null; then
+    echo "$UDP_BUF" > "$f" 2>/dev/null && raised="$raised net.core.$key"
+    cur=$UDP_BUF
+  fi
+  # A cap that's exactly ours was raised by us (this run, an earlier one, or by
+  # hand): save it so a reboot doesn't drop back to UGOS's 4 MB. Never save a
+  # lower value than the one in use.
+  [ "$cur" -le "$UDP_BUF" ] 2>/dev/null && persist=1
+  vals="$vals
+net.core.$key = $cur"
 done
-if [ -n "$raised" ]; then
-  mkdir -p "$R/etc/sysctl.d" \
-    && printf '# Set by ugd install: UDP buffers for the Cloudflare tunnel (QUIC).\nnet.core.rmem_max = %s\nnet.core.wmem_max = %s\n' "$UDP_BUF" "$UDP_BUF" \
-      > "$R/etc/sysctl.d/90-ugreen-drive-tunnel.conf" \
-    && say buffers ok "Raised UDP buffers for the tunnel:$raised" \
-    || say buffers warn "Raised UDP buffers until the next reboot (couldn't write /etc/sysctl.d)"
+conf="$R/etc/sysctl.d/90-ugreen-drive-tunnel.conf"
+want="# Set by ugd install: UDP buffers for the Cloudflare tunnel (QUIC).$vals"
+if [ -n "$persist" ] && [ "$(cat "$conf" 2>/dev/null)" != "$want" ]; then
+  if mkdir -p "$R/etc/sysctl.d" && printf '%s\n' "$want" > "$conf"; then
+    say buffers ok "UDP buffers for the tunnel:${raised:- already} raised, kept after reboot"
+  else
+    say buffers warn "Raised UDP buffers until the next reboot (couldn't write /etc/sysctl.d)"
+  fi
 fi
 
 # Start --------------------------------------------------------------------------
