@@ -8,7 +8,8 @@ http://localhost:<WEB_PORT>.
 
 Only the main app process runs the supervisor (see `main.lifespan`). It
 checks the saved token every few seconds: a new token restarts cloudflared,
-a cleared one stops it, and a crash restarts it with a growing delay.
+a cleared one stops it, and a crash restarts it after a short delay that grows (1 s up to 60 s)
+and resets once the tunnel has stayed up for a few minutes.
 The token travels in the TUNNEL_TOKEN environment variable, never argv.
 """
 
@@ -27,9 +28,21 @@ from typing import Callable
 log = logging.getLogger("ugreen_drive.tunnel")
 
 POLL_S = 3.0
-MIN_BACKOFF_S = 5.0
-MAX_BACKOFF_S = 60.0
+# Every second offline is the public site down, so retry fast at first.
+BACKOFF_STEPS_S = (1.0, 2.0, 5.0, 10.0, 30.0, 60.0)
+MAX_BACKOFF_S = BACKOFF_STEPS_S[-1]
+# A tunnel that stayed registered this long counts as healthy: its next crash
+# starts over at the first step instead of where the last outage left off.
+HEALTHY_RESET_S = 180.0
 CONNECTED_MARK = "Registered tunnel connection"
+# Cloudflare gives no specific reason when it refuses a connector. The usual
+# cause is too many connectors registered for the tunnel, e.g. another
+# cloudflared (a second container, a test) running with the same token.
+REFUSED_MARK = "error registering the connection"
+REFUSED_HINT = (
+    "Cloudflare refused this tunnel connection. This usually means too many connectors are "
+    "registered for the tunnel: check for another cloudflared running with the same token."
+)
 LOG_LINES = 30
 
 
@@ -44,7 +57,9 @@ class _State:
     connected: bool = False
     started_at: float = 0.0
     restarts: int = 0
-    backoff_s: float = MIN_BACKOFF_S
+    failures: int = 0  # crashes since the tunnel was last healthy
+    connected_at: float = 0.0
+    refused: bool = False
     next_start: float = 0.0
     error: str = ""
     lines: deque[str] = field(default_factory=lambda: deque(maxlen=LOG_LINES))
@@ -74,7 +89,7 @@ class TunnelSupervisor:
                 self._stop_locked()
                 st.token = token
                 st.error = ""
-                st.backoff_s = MIN_BACKOFF_S
+                st.failures = 0
                 st.next_start = 0.0
                 st.restarts = 0
             if not token:
@@ -83,16 +98,27 @@ class TunnelSupervisor:
                 return
             if st.proc is not None:
                 code = st.proc.returncode
+                if st.connected and self._clock() - st.connected_at >= HEALTHY_RESET_S:
+                    st.failures = 0
                 st.proc = None
                 st.connected = False
                 st.error = st.error or f"cloudflared stopped (exit code {code})"
-                st.next_start = self._clock() + st.backoff_s
-                st.backoff_s = min(st.backoff_s * 2, MAX_BACKOFF_S)
+                delay = self._schedule_restart_locked()
                 st.restarts += 1
-                log.warning("Tunnel stopped (exit %s); restarting in %.0fs", code, st.next_start - self._clock())
+                if st.refused:
+                    log.warning("%s Retrying in %.0fs.", REFUSED_HINT, delay)
+                else:
+                    log.warning("Tunnel stopped (exit %s); restarting in %.0fs", code, delay)
             if self._clock() < st.next_start:
                 return
             self._start_locked(token)
+
+    def _schedule_restart_locked(self) -> float:
+        st = self._state
+        delay = BACKOFF_STEPS_S[min(st.failures, len(BACKOFF_STEPS_S) - 1)]
+        st.failures += 1
+        st.next_start = self._clock() + delay
+        return delay
 
     def _start_locked(self, token: str) -> None:
         st = self._state
@@ -118,11 +144,12 @@ class TunnelSupervisor:
                 )
         except OSError as e:
             st.error = f"Could not start cloudflared: {e}"
-            st.next_start = self._clock() + st.backoff_s
+            self._schedule_restart_locked()
             return
         st.proc = proc
         st.connected = False
         st.error = ""
+        st.refused = False
         st.started_at = self._clock()
         threading.Thread(target=self._read_log, args=(proc,), name="tunnel-log", daemon=True).start()
         log.info("Tunnel started (pid %s)", proc.pid)
@@ -139,9 +166,15 @@ class TunnelSupervisor:
                     continue
                 st.lines.append(line)
                 if CONNECTED_MARK in line:
+                    if not st.connected:
+                        st.connected_at = self._clock()
                     st.connected = True
                     st.error = ""
-                    st.backoff_s = MIN_BACKOFF_S
+                elif REFUSED_MARK in line:
+                    st.refused = True
+                    st.error = REFUSED_HINT
+                elif st.refused:
+                    continue  # keep the hint over the shutdown lines that follow
                 elif " ERR " in line or "error=" in line:
                     st.error = _short_error(line)
 

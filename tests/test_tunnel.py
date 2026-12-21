@@ -104,9 +104,81 @@ def test_crash_is_reported_and_restarted_after_backoff(tmp_path, token):
     assert "Tunnel token is not valid" in status["error"]
     sup.tick()  # still inside the backoff window
     assert sup._state.proc is None
-    now["t"] += tunnel.MIN_BACKOFF_S + 1
+    now["t"] += tunnel.BACKOFF_STEPS_S[0] + 0.5
     sup.tick()
     assert sup._state.proc is not None
+    sup.stop()
+
+
+REFUSED = """#!/bin/sh
+echo '2026-12-21T00:00:00Z ERR Register tunnel error from server side error="Cloudflared reached the Cloudflare edge, but there was an unknown error registering the connection" connIndex=0' >&2
+exit 1
+"""
+
+
+def _crash_and_notice(sup):
+    proc = sup._state.proc
+    assert proc is not None
+    proc.wait(timeout=5)
+    assert _wait(lambda: sup._state.lines)
+    sup.tick()  # notices the exit, schedules a restart
+
+
+def test_restart_delay_grows_in_short_steps(tmp_path, token):
+    now = {"t": 1000.0}
+    sup = tunnel.TunnelSupervisor(lambda: token["value"], binary=lambda: _script(tmp_path, FAILING),
+                                  clock=lambda: now["t"])
+    token["value"] = "e" * 50
+    sup.tick()
+    delays = []
+    for _ in range(8):
+        _crash_and_notice(sup)
+        delay = sup._state.next_start - now["t"]
+        delays.append(delay)
+        now["t"] += delay - 0.1
+        sup.tick()
+        assert sup._state.proc is None  # still waiting
+        now["t"] += 0.2
+        sup.tick()
+    assert delays == [1, 2, 5, 10, 30, 60, 60, 60]
+    sup.stop()
+
+
+def test_delay_resets_only_after_the_tunnel_stayed_up(tmp_path, token):
+    now = {"t": 1000.0}
+    script = {"body": FAILING}
+    sup = tunnel.TunnelSupervisor(lambda: token["value"], binary=lambda: _script(tmp_path, script["body"]),
+                                  clock=lambda: now["t"])
+    token["value"] = "f" * 50
+    sup.tick()
+    for _ in range(3):  # 1, 2, 5
+        _crash_and_notice(sup)
+        now["t"] = sup._state.next_start
+        sup.tick()
+    # Registers, then drops quickly: no reset, the next delay keeps growing.
+    sup._state.connected, sup._state.connected_at = True, now["t"]
+    now["t"] += 20
+    _crash_and_notice(sup)
+    assert sup._state.next_start - now["t"] == 10  # fourth step, not back to 1
+    now["t"] = sup._state.next_start
+    sup.tick()
+    # Registers and stays up for longer than HEALTHY_RESET_S: back to the first step.
+    sup._state.connected, sup._state.connected_at = True, now["t"]
+    now["t"] += tunnel.HEALTHY_RESET_S + 1
+    _crash_and_notice(sup)
+    assert sup._state.next_start - now["t"] == tunnel.BACKOFF_STEPS_S[0]
+    sup.stop()
+
+
+def test_refused_registration_says_why(tmp_path, token, caplog):
+    sup = tunnel.TunnelSupervisor(lambda: token["value"], binary=lambda: _script(tmp_path, REFUSED))
+    token["value"] = "g" * 50
+    with caplog.at_level("WARNING", logger="ugreen_drive.tunnel"):
+        sup.tick()
+        _crash_and_notice(sup)
+    error = sup.status()["error"]
+    assert "refused" in error and "same token" in error
+    assert any("refused" in r.getMessage() and "same token" in r.getMessage() for r in caplog.records)
     sup.stop()
 
 
