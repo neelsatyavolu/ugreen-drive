@@ -16,10 +16,14 @@ import (
 const (
 	// ChunkThreshold matches the web app: larger files use chunked upload so no
 	// single request exceeds the tunnel's body limit.
-	ChunkThreshold  = 8 << 20
-	chunkSize       = 32 << 20
-	chunkStreams    = 4
-	chunkMaxRetries = 3
+	ChunkThreshold = 8 << 20
+	chunkSize      = 32 << 20
+	chunkStreams   = 4 // per file on the home network, where Wi-Fi is the limit
+	// Through the Cloudflare tunnel each stream is capped well below the line
+	// rate, so more of them in flight fill the link: 1 GiB from home through
+	// drive.n3el.dev went 29-43 MiB/s with 4 streams, 40-61 MiB/s with 8.
+	chunkStreamsInternet = 8
+	chunkMaxRetries      = 3
 )
 
 // MustNotExist asks the server to refuse the upload if the target exists.
@@ -235,13 +239,23 @@ func (c *Client) finishFailed(session ChunkSession, err error, opts UploadOption
 	}
 }
 
+// uploadStreams is how many pieces of one file are sent at once: more over
+// the internet, where each stream is slow, than on the home network.
+func (c *Client) uploadStreams() int {
+	if c.LAN.Get() != nil {
+		return chunkStreams
+	}
+	return chunkStreamsInternet
+}
+
 func (c *Client) sendChunks(ctx context.Context, session ChunkSession, file io.ReaderAt, size int64, have map[int]bool, opts UploadOptions) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	indices := make(chan int)
-	errs := make(chan error, chunkStreams)
+	streams := c.uploadStreams()
+	errs := make(chan error, streams)
 	var wg sync.WaitGroup
-	for w := 0; w < chunkStreams; w++ {
+	for w := 0; w < streams; w++ {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
