@@ -245,6 +245,15 @@ func TestRemoteScriptRaisesTunnelBuffers(t *testing.T) {
 	if !strings.Contains(conf, "net.core.rmem_max = 7500000") || !strings.Contains(out, "UGD buffers ok") {
 		t.Errorf("persisted conf %q, output:\n%s", conf, out)
 	}
+	if !strings.Contains(conf, "net.core.wmem_max = 16777216") {
+		t.Errorf("the saved conf must not lower a higher cap on reboot: %q", conf)
+	}
+
+	// Already raised to ours (by hand or an earlier run) but never saved: save it.
+	root, out = run("7500000", "7500000")
+	if conf := read(root, "etc/sysctl.d/90-ugreen-drive-tunnel.conf"); !strings.Contains(conf, "net.core.rmem_max = 7500000") || !strings.Contains(out, "kept after reboot") {
+		t.Errorf("an unsaved raised cap must be persisted: %q\n%s", conf, out)
+	}
 
 	root, out = run("8388608", "8388608")
 	if _, err := os.Stat(filepath.Join(root, "etc/sysctl.d/90-ugreen-drive-tunnel.conf")); err == nil || strings.Contains(out, "UGD buffers") {
