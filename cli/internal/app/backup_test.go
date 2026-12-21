@@ -184,6 +184,52 @@ func TestBackupExcludesAndUnreadableFoldersAreLeftAlone(t *testing.T) {
 	}
 }
 
+// Folders a build or package manager recreates are left out anywhere in a
+// backup; a "build" or "dist" folder only inside a code project.
+func TestBackupSkipsBuildAndCacheFolders(t *testing.T) {
+	h := newHarness(t)
+	h.drive.dir("#recycle")
+	root := localTree(t, map[string]string{
+		"GitHub/web/package.json":            "{}",
+		"GitHub/web/src/app.js":              "js",
+		"GitHub/web/node_modules/x/index.js": "dep",
+		"GitHub/web/.next/cache/a":           "c",
+		"GitHub/web/dist/app.min.js":         "min",
+		"GitHub/py/.venv/lib/site.py":        "v",
+		"GitHub/py/pkg/__pycache__/m.pyc":    "pyc",
+		"GitHub/rs/Cargo.toml":               "[package]",
+		"GitHub/rs/target/debug/rs":          "bin",
+		"GitHub/swift/Package.swift":         "// swift",
+		"GitHub/swift/.build/debug/x":        "o",
+		"GitHub/web/.git/HEAD":               "ref",
+		"Photos/build/plan.pdf":              "pdf", // not a code project: kept
+		"Video/dist/cut.mov":                 "mov",
+		"Notes/.cache/thumb":                 "t",
+	})
+	state := filepath.Join(t.TempDir(), "state.json")
+	out := h.backup(t, time.Unix(1_800_000_000, 0), root, state)
+	for _, gone := range []string{
+		"GitHub/web/node_modules/x/index.js", "GitHub/web/.next/cache/a", "GitHub/web/dist/app.min.js",
+		"GitHub/py/.venv/lib/site.py", "GitHub/py/pkg/__pycache__/m.pyc", "GitHub/rs/target/debug/rs",
+		"GitHub/swift/.build/debug/x", "Notes/.cache/thumb",
+	} {
+		if _, ok := h.drive.files["Backups/Mac/"+gone]; ok {
+			t.Errorf("%s was backed up", gone)
+		}
+	}
+	for _, kept := range []string{
+		"GitHub/web/src/app.js", "GitHub/web/package.json", "GitHub/web/.git/HEAD",
+		"Photos/build/plan.pdf", "Video/dist/cut.mov",
+	} {
+		if _, ok := h.drive.files["Backups/Mac/"+kept]; !ok {
+			t.Errorf("%s was not backed up", kept)
+		}
+	}
+	if len(out.Failed) != 0 {
+		t.Fatalf("failed: %+v", out.Failed)
+	}
+}
+
 // The Drive moved to a new address: the backup keeps what it knew (no hashing
 // every file, owned files can still be removed), checking the Drive in full once.
 func TestBackupKeepsItsStateWhenTheDriveMoves(t *testing.T) {

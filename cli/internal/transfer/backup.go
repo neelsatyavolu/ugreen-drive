@@ -140,7 +140,8 @@ func (s BackupScan) Covers(rel string) bool {
 
 // ScanBackup walks root for a backup. Unlike Walk it keeps going past folders
 // and files it can't read (macOS privacy-protected folders), and leaves out
-// excluded relative paths and everything under them.
+// excluded relative paths, rebuildable folders (SkipBackupDir) and everything
+// under them.
 func ScanBackup(root string, exclude []string) (BackupScan, error) {
 	info, err := os.Stat(root)
 	if err != nil {
@@ -166,7 +167,8 @@ func ScanBackup(root string, exclude []string) (BackupScan, error) {
 			return relErr
 		}
 		rel = filepath.ToSlash(rel)
-		if err != nil || excluded[rel] || Skip(d.Name()) || d.Type()&fs.ModeSymlink != 0 {
+		if err != nil || excluded[rel] || Skip(d.Name()) || d.Type()&fs.ModeSymlink != 0 ||
+			(d.IsDir() && SkipBackupDir(p, d.Name())) {
 			scan.Unseen[rel] = true
 			if err != nil {
 				scan.Unreadable = append(scan.Unreadable, rel)
