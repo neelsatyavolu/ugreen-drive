@@ -49,6 +49,10 @@ final class BackupTests: XCTestCase {
         XCTAssertFalse(BackupController.isDue(lastAttempt: now.addingTimeInterval(-1800), now: now))
         XCTAssertTrue(BackupController.isDue(lastAttempt: now.addingTimeInterval(-3600), now: now))
         XCTAssertTrue(BackupController.isDue(lastAttempt: now.addingTimeInterval(600), now: now), "clock moved back")
+        // A chosen schedule.
+        XCTAssertTrue(BackupController.isDue(lastAttempt: now.addingTimeInterval(-900), now: now, every: 900))
+        XCTAssertFalse(BackupController.isDue(lastAttempt: now.addingTimeInterval(-3600 * 6), now: now, every: 86400))
+        XCTAssertTrue(BackupController.isDue(lastAttempt: now.addingTimeInterval(-86400), now: now, every: 86400))
     }
 
     func testReadsTheCLIResult() throws {
@@ -116,5 +120,18 @@ final class BackupOutcomeTests: XCTestCase {
         XCTAssertFalse(BackupController.pairChanged(a, more), "adding a folder keeps the others' backups")
         XCTAssertTrue(BackupController.sourcesAdded(a, more))
         XCTAssertFalse(BackupController.sourcesAdded(more, a))
+    }
+
+    func testFoldersCanChangeWhileABackupRuns() {
+        func src(_ p: String) -> BackupController.Source { .init(path: p, folder: "", stateName: p) }
+        let a = src("/Users/me/A"), b = src("/Users/me/B"), c = src("/Users/me/C"), d = src("/Users/me/D")
+        let before = BackupController.Settings(sources: [a, b, c], shareID: "s", shareName: "Main", remotePath: "Backups")
+        // A is backing up, B and C wait.
+        XCTAssertEqual(BackupController.queue([b, c], removing: b.path).map(\.path), [c.path])
+        XCTAssertEqual(BackupController.queue([b, c], removing: a.path).map(\.path), [b.path, c.path])
+        var after = before
+        after.sources.append(d)
+        XCTAssertEqual(BackupController.queue([b, c], current: a, adding: after.sources, before: before).map(\.path),
+                       [b.path, c.path, d.path], "an added folder joins the end of the run, once")
     }
 }

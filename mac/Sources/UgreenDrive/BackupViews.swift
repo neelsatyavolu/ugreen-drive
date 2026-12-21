@@ -25,7 +25,7 @@ struct BackupSection: View {
                 SourceList(backup: backup)
                 Rectangle().fill(Brand.border).frame(height: 1)
                 PathRow(symbol: "externaldrive", title: "To", value: destinationText,
-                        action: "Choose…", enabled: drive.connectedVolume != nil && !backup.isRunning,
+                        action: "Choose…", enabled: drive.connectedVolume != nil,
                         help: drive.connectedVolume == nil ? "Connect the Drive first" : nil) { backup.chooseDestination() }
                 if backup.isConfigured {
                     Rectangle().fill(Brand.border).frame(height: 1)
@@ -35,13 +35,23 @@ struct BackupSection: View {
                         Image(systemName: "clock.arrow.circlepath")
                             .font(.system(size: 12, weight: .medium)).foregroundStyle(Brand.muted).frame(width: 18)
                         VStack(alignment: .leading, spacing: 1) {
-                            Text("Back up every hour").font(.lexend(12.5, .medium))
+                            Text("Back up automatically").font(.lexend(12.5, .medium))
                             Text("Files deleted here leave the Drive after a week")
                                 .font(.lexend(11)).foregroundStyle(Brand.muted)
                         }
                         Spacer(minLength: 8)
-                        Toggle("", isOn: Binding(get: { backup.settings?.automatic ?? true }, set: { backup.setAutomatic($0) }))
-                            .toggleStyle(.switch).controlSize(.mini).labelsHidden().tint(Brand.fill)
+                        Menu {
+                            ForEach(BackupController.frequencies, id: \.minutes) { option in
+                                Button(option.label) { backup.setFrequency(minutes: option.minutes) }
+                            }
+                            Divider()
+                            Button("Only when I click Back up now") { backup.setFrequency(minutes: nil) }
+                        } label: {
+                            Text(BackupController.frequencyLabel(backup.settings)).font(.lexend(12, .medium))
+                        }
+                        .menuStyle(.borderlessButton)
+                        .fixedSize()
+                        .accessibilityLabel("How often to back up")
                     }
                     .padding(.horizontal, 12)
                     .padding(.vertical, 10)
@@ -53,7 +63,7 @@ struct BackupSection: View {
     }
 
     private var intro: some View {
-        Text("Copies folders on this Mac into one folder on the Drive every hour. Only new and changed files upload, so it's quick after the first time.")
+        Text("Copies folders on this Mac into one folder on the Drive, every hour unless you change it. Only new and changed files upload, so it's quick after the first time.")
             .font(.lexend(12))
             .foregroundStyle(Brand.muted)
             .fixedSize(horizontal: false, vertical: true)
@@ -83,7 +93,6 @@ private struct SourceList: View {
                 Button(sources.isEmpty ? "Choose…" : "Add folders…") { backup.addSources() }
                     .buttonStyle(LinkButtonStyle())
                     .font(.lexend(12, .medium))
-                    .disabled(backup.isRunning)
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 10)
@@ -129,7 +138,6 @@ private struct SourceRow: View {
             }
             .buttonStyle(.plain)
             .foregroundStyle(Brand.muted)
-            .disabled(backup.isRunning)
             .help("Stop backing up this folder. What's already on the Drive stays there.")
             .accessibilityLabel("Remove \(BackupController.display(source.path))")
         }
@@ -259,6 +267,7 @@ struct BackupStatusRow: View {
             switch backup.phase {
             case .scanning?: return "Looking for changes" + inFolder + "…"
             case .checking?: return "Checking the Drive…"
+            case .folders?: return "Creating folders" + inFolder + "…"
             case .deleting?: return "Tidying up…"
             default: return "Backing up" + inFolder + "…"
             }
@@ -282,6 +291,9 @@ struct BackupStatusRow: View {
     private var detail: String? {
         if backup.isRunning {
             let p = backup.progress
+            if backup.phase == .folders, p.filesTotal > 0 {
+                return "\(p.filesDone.formatted()) of \(p.filesTotal.formatted()) folders on the Drive"
+            }
             guard backup.phase == .uploading, p.filesTotal > 0 else { return nil }
             return "\(p.filesDone)/\(p.filesTotal) files · \(Formatting.bytes(p.bytesDone)) of \(Formatting.bytes(p.bytesTotal))"
         }

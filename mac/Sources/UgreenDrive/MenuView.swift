@@ -4,6 +4,7 @@ import SwiftUI
 /// uploads, and a way to Help.
 struct MenuView: View {
     @ObservedObject var drive: DriveController
+    @State private var contentHeight: CGFloat = 0
 
     var body: some View {
         VStack(spacing: 0) {
@@ -28,9 +29,19 @@ struct MenuView: View {
         .frame(width: 360)
         .background(Brand.background)
         .foregroundStyle(Brand.foreground)
-        .background(PanelTopPin())
+        .fixedSize(horizontal: false, vertical: true)
+        .background(GeometryReader { proxy in
+            Color.clear.preference(key: ContentHeightKey.self, value: proxy.size.height)
+        })
+        .onPreferenceChange(ContentHeightKey.self) { contentHeight = $0 }
+        .background(PanelTopPin(contentHeight: contentHeight))
         .onAppear { drive.refreshIfStale() }
     }
+}
+
+private struct ContentHeightKey: PreferenceKey {
+    static var defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
 }
 
 private struct MenuHeader: View {

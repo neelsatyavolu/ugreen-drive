@@ -10,6 +10,7 @@ final class BackupSourcesTests: XCTestCase {
         let settings = try JSONDecoder().decode(BackupController.Settings.self, from: Data(old.utf8))
         XCTAssertEqual(settings.sources, [Source(path: "/Users/me", folder: "", stateName: "backup-state.json")])
         XCTAssertFalse(settings.automatic)
+        XCTAssertEqual(settings.everyMinutes, 60, "saved before the schedule could change: hourly")
         XCTAssertEqual(BackupController.remote(for: settings.sources[0], in: settings), "Backups/Mac")
         // And it saves and loads back in the new form.
         let again = try JSONDecoder().decode(BackupController.Settings.self, from: JSONEncoder().encode(settings))

@@ -43,6 +43,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
         }
         // A fresh download offers to move itself first (relaunches from Applications).
         MoveToApplications.offerIfNeeded()
+        AppName.renameIfNeeded() // "Neel Drive.app": relaunches when it renames
         _ = drive // start connecting now, whether or not any UI is visible
         drive.updater.start(drive: drive)
         drive.backup.start(drive: drive)

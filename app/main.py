@@ -2298,7 +2298,17 @@ def mac_install_script(request: Request) -> Response:
     if not re.fullmatch(r"https?://[A-Za-z0-9.-]+(:[0-9]+)?", server):
         raise HTTPException(status_code=503, detail="Set the Drive's public address in Settings first")
     script = (STATIC / "mac" / "install.sh").read_text(encoding="utf-8")
-    return Response(script.replace("__UGD_SERVER__", server), media_type="text/x-shellscript")
+    script = script.replace("__UGD_SERVER__", server).replace("__UGD_APP_NAME__", _mac_app_name(settings.drive_name))
+    return Response(script, media_type="text/x-shellscript")
+
+
+def _mac_app_name(drive_name: str) -> str:
+    """The Mac app's file name, after the Drive (as the app names itself)."""
+    name = re.sub(r"[/:]", "-", drive_name or "").strip().strip(".").strip()
+    # Only characters that are safe inside the script's single quotes.
+    if not name or len(name) > 60 or not re.fullmatch(r"[A-Za-z0-9 ._()&+,-]+", name) or name == "Ugreen Drive":
+        return "Ugreen Drive.app"
+    return f"{name}.app"
 
 
 @app.get("/{full_path:path}")

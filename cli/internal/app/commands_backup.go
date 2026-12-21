@@ -325,8 +325,9 @@ func cmdBackup(ctx context.Context, r *runner, args []string) error {
 		return err
 	}
 
+	r.phase("folders")
+	ready, mkdirFailed := ensureBackupDirs(ctx, client, plan.jobs, in.index, r.folderProgress())
 	r.phase("uploading")
-	ready, mkdirFailed := ensureBackupDirs(ctx, client, plan.jobs, in.index)
 	batch := r.runUploads(ctx, client, ready)
 	batch.Failed = append(append(batch.Failed, mkdirFailed...), unreadFiles...)
 
@@ -583,36 +584,6 @@ func compareOne(ctx context.Context, client *api.Client, f transfer.File) (same 
 		return false, localErr, nil
 	}
 	return localFP == remoteFP, nil, nil
-}
-
-// ensureBackupDirs creates the Drive folders the uploads need. A folder that
-// can't be made fails only the files inside it.
-func ensureBackupDirs(ctx context.Context, client *api.Client, jobs []uploadJob, index map[string]api.Entry) ([]uploadJob, []failedUpload) {
-	known := map[string]bool{"": true}
-	for p, e := range index {
-		if e.IsDir {
-			known[p] = true
-		}
-	}
-	broken := map[string]error{}
-	var ready []uploadJob
-	var failed []failedUpload
-	for _, job := range jobs {
-		dir, _ := api.SplitPath(job.file.Remote)
-		err, seen := broken[dir]
-		if !seen && !known[dir] {
-			err = mkdirAll(ctx, client, []string{dir}, known)
-			if err != nil {
-				broken[dir] = err
-			}
-		}
-		if err != nil {
-			failed = append(failed, failedUpload{job.file.Remote, err.Error()})
-			continue
-		}
-		ready = append(ready, job)
-	}
-	return ready, failed
 }
 
 // lacksRecycleBin: the share root has no #recycle folder, so a delete would be permanent.

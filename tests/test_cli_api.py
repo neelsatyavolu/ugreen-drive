@@ -221,6 +221,19 @@ def test_mac_install_script_embeds_server_url(client):
     assert response.status_code == 200
     assert f"'{ORIGIN}'" in response.text
     assert "__UGD_SERVER__" not in response.text
+    assert "__UGD_APP_NAME__" not in response.text
+
+
+@pytest.mark.parametrize(("drive_name", "app"), [
+    ("Neel Drive", "Neel Drive.app"),
+    ("Ugreen Drive", "Ugreen Drive.app"),
+    ("", "Ugreen Drive.app"),
+    ("Bob's Drive", "Ugreen Drive.app"),  # a quote would break the script: keep the default
+    ("A/B", "A-B.app"),
+])
+def test_mac_app_is_installed_under_the_drive_name(client, monkeypatch, drive_name, app):
+    monkeypatch.setattr(main.settings, "drive_name", drive_name)
+    assert f"INSTALL_NAME='{app}'" in client.get("/mac/install.sh").text
 
 
 def test_write_upload_stream_expect_mtime(tmp_path):
