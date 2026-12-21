@@ -199,3 +199,55 @@ func fakeDockerOK(t *testing.T) string {
 	os.WriteFile(filepath.Join(bin, "docker"), []byte("#!/bin/sh\n[ \"$1\" = --version ] && echo 'Docker version 29'\nexit 0\n"), 0o755)
 	return bin
 }
+
+// QUIC (the tunnel) wants 7.5 MB UDP buffers; UGOS caps them at 4 MB. The
+// script raises a lower cap, persists it for reboots, and never lowers one.
+func TestRemoteScriptRaisesTunnelBuffers(t *testing.T) {
+	run := func(rmem, wmem string) (root, out string) {
+		root = t.TempDir()
+		for _, d := range []string{"ugreen", "volume1", "proc/sys/net/core"} {
+			os.MkdirAll(filepath.Join(root, d), 0o755)
+		}
+		os.WriteFile(filepath.Join(root, "proc/sys/net/core/rmem_max"), []byte(rmem+"\n"), 0o644)
+		os.WriteFile(filepath.Join(root, "proc/sys/net/core/wmem_max"), []byte(wmem+"\n"), 0o644)
+		bin := t.TempDir()
+		for name, body := range map[string]string{
+			"docker": "#!/bin/sh\ncase \"$1\" in inspect) exit 1;; --version) echo 'Docker version 29.0.0, build x';; esac\nexit 0\n",
+			"curl":   "#!/bin/sh\necho '{\"status\":\"ok\",\"drive\":\"abc123\"}'\n",
+			"ss":     "#!/bin/sh\nexit 0\n",
+			"ip":     "#!/bin/sh\necho '1.1.1.1 via 192.168.1.1 dev eth0 src 192.168.1.50 uid 0'\n",
+		} {
+			os.WriteFile(filepath.Join(bin, name), []byte(body), 0o755)
+		}
+		cmd := exec.Command("sh", "-c", installRemote, "ugd-install", "mode=install",
+			"path=/volume1/docker/ugreen-drive", "image=example/drive:1")
+		cmd.Env = append(os.Environ(), "UGD_ROOT="+root, "PATH="+bin+":"+os.Getenv("PATH"))
+		cmd.Stdin = strings.NewReader("\n")
+		b, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("%v\n%s", err, b)
+		}
+		return root, string(b)
+	}
+	read := func(root, rel string) string {
+		b, _ := os.ReadFile(filepath.Join(root, rel))
+		return strings.TrimSpace(string(b))
+	}
+
+	root, out := run("4194304", "16777216")
+	if got := read(root, "proc/sys/net/core/rmem_max"); got != "7500000" {
+		t.Errorf("rmem_max = %s, want 7500000", got)
+	}
+	if got := read(root, "proc/sys/net/core/wmem_max"); got != "16777216" {
+		t.Errorf("wmem_max = %s, a higher cap must be left alone", got)
+	}
+	conf := read(root, "etc/sysctl.d/90-ugreen-drive-tunnel.conf")
+	if !strings.Contains(conf, "net.core.rmem_max = 7500000") || !strings.Contains(out, "UGD buffers ok") {
+		t.Errorf("persisted conf %q, output:\n%s", conf, out)
+	}
+
+	root, out = run("8388608", "8388608")
+	if _, err := os.Stat(filepath.Join(root, "etc/sysctl.d/90-ugreen-drive-tunnel.conf")); err == nil || strings.Contains(out, "UGD buffers") {
+		t.Errorf("caps already high: nothing should be written or reported:\n%s", out)
+	}
+}
