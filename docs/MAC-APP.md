@@ -12,6 +12,8 @@ curl -fsSL https://drive.example.com/mac/install.sh | sh
 
 The installer (`app/static/mac/install.sh`, served at `/mac/install.sh` with the drive's public address filled in) downloads `Ugreen-Drive-mac.zip` from the latest GitHub release, checks it against `SHA256SUMS`, installs `Ugreen Drive.app` to `/Applications` (or `~/Applications` without admin rights), pre-fills the drive's address and opens the app. Run it again to update. You can also download the zip from the releases page and type the address in the app. Needs macOS 13 or later.
 
+The app is named after the drive: a drive called "Neel Drive" installs as `Neel Drive.app`. An app installed under another name renames itself on its next launch, and keeps the `ugd` link and **Start at login** pointing at it. Only the app folder's name changes; the signed app inside is the same.
+
 ## Use it
 
 1. Click **Sign in**. Your browser opens the drive's approval page: sign in with your NAS account if asked, check that the code matches the one in the app, and click **Allow**.

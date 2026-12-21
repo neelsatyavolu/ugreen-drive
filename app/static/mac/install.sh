@@ -9,7 +9,10 @@ set -eu
 UGD_SERVER='__UGD_SERVER__'
 REPO="neelsatyavolu/ugreen-drive"
 ASSET="Ugreen-Drive-mac.zip"
-APP_NAME="Ugreen Drive.app"
+APP_NAME="Ugreen Drive.app"   # inside the download
+# Installed under this Drive's name ("Neel Drive.app"); the app renames itself the same way.
+INSTALL_NAME='__UGD_APP_NAME__'
+case "$INSTALL_NAME" in ""|*__UGD_*|*/*) INSTALL_NAME="$APP_NAME" ;; esac
 BUNDLE_ID="io.github.neelsatyavolu.ugreen-drive"
 
 fail() { printf 'Ugreen Drive install: %s\n' "$1" >&2; exit 1; }
@@ -57,11 +60,12 @@ if running; then
 fi
 
 # Copy next to the old app first, so a failed copy never leaves you without one.
-NEW="$DEST/.Ugreen Drive.app.installing"
+NEW="$DEST/.$INSTALL_NAME.installing"
 rm -rf "$NEW"
 ditto "$TMP/app/$APP_NAME" "$NEW" || { rm -rf "$NEW"; fail "couldn't copy the app into $DEST."; }
-rm -rf "${DEST:?}/$APP_NAME"
-mv "$NEW" "$DEST/$APP_NAME"
+rm -rf "${DEST:?}/$INSTALL_NAME"
+[ "$INSTALL_NAME" = "$APP_NAME" ] || rm -rf "${DEST:?}/$APP_NAME" # the copy from before it was named
+mv "$NEW" "$DEST/$INSTALL_NAME"
 
 # Pre-fill this Drive's address unless one is already set.
 if ! defaults read "$BUNDLE_ID" serverURL >/dev/null 2>&1; then
@@ -73,11 +77,11 @@ fi
 BIN="$HOME/.local/bin"
 UGD_LINK=""
 if [ ! -e "$BIN/ugd" ] || [ -L "$BIN/ugd" ]; then
-  mkdir -p "$BIN" && ln -sf "$DEST/$APP_NAME/Contents/MacOS/ugd" "$BIN/ugd" && UGD_LINK=1
+  mkdir -p "$BIN" && ln -sf "$DEST/$INSTALL_NAME/Contents/MacOS/ugd" "$BIN/ugd" && UGD_LINK=1
 fi
 
-open "$DEST/$APP_NAME"
-printf '\nInstalled %s in %s.\n' "$APP_NAME" "$DEST"
+open "$DEST/$INSTALL_NAME"
+printf '\nInstalled %s in %s.\n' "$INSTALL_NAME" "$DEST"
 if [ -n "$UGD_LINK" ]; then
   case ":$PATH:" in
     *":$BIN:"*) printf 'The ugd command is ready in Terminal.\n' ;;
