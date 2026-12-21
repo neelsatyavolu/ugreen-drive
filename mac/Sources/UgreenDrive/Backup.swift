@@ -65,6 +65,10 @@ final class BackupController: ObservableObject {
     private var forward: AnyCancellable?
     private var queue: [Source] = []
     private var runResults: [Outcome] = []
+    /// The folder picker that's open, if any. It runs non-modally: a picker
+    /// opened on the Drive volume can take a while (the volume is still being
+    /// mounted, a slow network), and the app must keep responding meanwhile.
+    private var picker: NSOpenPanel?
     private var runVerify = false
     private var runAllOK = true
     private let defaults = UserDefaults.standard
@@ -244,6 +248,22 @@ final class BackupController: ObservableObject {
 
     // MARK: Settings
 
+    /// Shows panel without blocking the app; done runs if the user picks.
+    private func present(_ panel: NSOpenPanel, done: @escaping @MainActor (NSOpenPanel) -> Void) {
+        if let open = picker {
+            open.makeKeyAndOrderFront(nil) // one picker at a time
+            return
+        }
+        picker = panel
+        NSApp.activate(ignoringOtherApps: true)
+        panel.begin { [weak self] response in
+            MainActor.assumeIsolated {
+                self?.picker = nil
+                if response == .OK { done(panel) }
+            }
+        }
+    }
+
     /// Pick Mac folders to back up (several at once is fine).
     func addSources() {
         let panel = NSOpenPanel()
@@ -253,12 +273,14 @@ final class BackupController: ObservableObject {
         panel.prompt = "Back Up"
         panel.message = "Choose folders to back up (⌘-click to pick several). Each one gets its own folder on the Drive."
         panel.directoryURL = FileManager.default.homeDirectoryForCurrentUser
-        NSApp.activate(ignoringOtherApps: true)
-        guard panel.runModal() == .OK else { return }
+        present(panel) { [weak self] panel in self?.addSources(panel.urls) }
+    }
+
+    private func addSources(_ urls: [URL]) {
         var problems: [String] = []
         let home = FileManager.default.homeDirectoryForCurrentUser.standardizedFileURL.path
         update { settings in
-            for url in panel.urls {
+            for url in urls {
                 let path = url.standardizedFileURL.path
                 if let problem = Self.sourceProblem(path, volume: drive?.connectedVolume?.path)
                     ?? Self.addProblem(path, to: settings.sources) {
@@ -295,8 +317,13 @@ final class BackupController: ObservableObject {
         panel.prompt = "Back Up Here"
         panel.message = "Choose a folder on the Drive for the backup (New Folder makes one)."
         panel.directoryURL = volume
-        NSApp.activate(ignoringOtherApps: true)
-        guard panel.runModal() == .OK, let url = panel.url else { return }
+        present(panel) { [weak self] panel in
+            if let url = panel.url { self?.setDestination(url, volume: volume) }
+        }
+    }
+
+    private func setDestination(_ url: URL, volume: URL) {
+        guard let drive else { return }
         guard let (shareName, remote) = Self.destination(url.standardizedFileURL.path, volume: volume.standardizedFileURL.path),
               let share = drive.status.shares.first(where: { $0.name == shareName }) else {
             drive.showMessage("Choose a folder inside one of your shares on the Drive.")
