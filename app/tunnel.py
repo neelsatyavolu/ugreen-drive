@@ -32,6 +32,35 @@ MAX_BACKOFF_S = 60.0
 CONNECTED_MARK = "Registered tunnel connection"
 LOG_LINES = 30
 
+# Transport between cloudflared and Cloudflare's edge. On a DXP2800 behind
+# home fiber, HTTP/2 with 8 connections moved large files 1.3-2.5x faster than
+# cloudflared's default (QUIC, 4 connections), measured from two networks.
+# TUNNEL_PROTOCOL=quic (or auto) and TUNNEL_HA_CONNECTIONS change them.
+DEFAULT_PROTOCOL = "http2"
+PROTOCOLS = ("http2", "quic", "auto")
+# Connections from this connector to the edge (cloudflared's default is 4).
+DEFAULT_HA_CONNECTIONS = 8
+MAX_HA_CONNECTIONS = 16
+
+
+def transport_args() -> list[str]:
+    """cloudflared flags for protocol and connection count, from env with safe defaults."""
+    proto = os.environ.get("TUNNEL_PROTOCOL", "").strip().lower() or DEFAULT_PROTOCOL
+    if proto not in PROTOCOLS:
+        log.warning("Ignoring TUNNEL_PROTOCOL=%r (use one of %s)", proto, ", ".join(PROTOCOLS))
+        proto = DEFAULT_PROTOCOL
+    raw = os.environ.get("TUNNEL_HA_CONNECTIONS", "").strip()
+    ha = DEFAULT_HA_CONNECTIONS
+    if raw:
+        try:
+            ha = int(raw)
+        except ValueError:
+            ha = 0
+        if not 1 <= ha <= MAX_HA_CONNECTIONS:
+            log.warning("Ignoring TUNNEL_HA_CONNECTIONS=%r (use 1-%d)", raw, MAX_HA_CONNECTIONS)
+            ha = DEFAULT_HA_CONNECTIONS
+    return ["--protocol", proto, "--ha-connections", str(ha)]
+
 
 def find_binary() -> str | None:
     return os.environ.get("CLOUDFLARED_BIN") or shutil.which("cloudflared")
@@ -108,7 +137,7 @@ class TunnelSupervisor:
             # whichever NAS user's request was in flight.
             with _as_root():
                 proc = subprocess.Popen(
-                    [binary, "tunnel", "--no-autoupdate", "run"],
+                    [binary, "tunnel", "--no-autoupdate", *transport_args(), "run"],
                     env=env,
                     stdin=subprocess.DEVNULL,
                     stdout=subprocess.DEVNULL,

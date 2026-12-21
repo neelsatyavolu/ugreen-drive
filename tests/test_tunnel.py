@@ -59,12 +59,31 @@ def test_token_starts_cloudflared_with_token_in_env_not_argv(tmp_path, token):
         sup.tick()
         assert _wait(lambda: sup.status()["connected"])
         lines = list(sup._state.lines)
-        assert "args: tunnel --no-autoupdate run" in lines
+        assert f"args: tunnel --no-autoupdate --protocol {tunnel.DEFAULT_PROTOCOL} --ha-connections {tunnel.DEFAULT_HA_CONNECTIONS} run" in lines
         assert "token-length: 60" in lines
         assert not any("t" * 60 in line for line in lines)
     finally:
         sup.stop()
     assert sup.status()["running"] is False
+
+
+def test_transport_settings_come_from_env(monkeypatch):
+    monkeypatch.setenv("TUNNEL_PROTOCOL", "quic")
+    monkeypatch.setenv("TUNNEL_HA_CONNECTIONS", "4")
+    assert tunnel.transport_args() == ["--protocol", "quic", "--ha-connections", "4"]
+
+
+@pytest.mark.parametrize("proto,ha", [("carrier-pigeon", "4"), ("http2", "zero"), ("http2", "0"), ("http2", "99")])
+def test_bad_transport_settings_fall_back_to_defaults(monkeypatch, proto, ha):
+    monkeypatch.setenv("TUNNEL_PROTOCOL", proto)
+    monkeypatch.setenv("TUNNEL_HA_CONNECTIONS", ha)
+    args = tunnel.transport_args()
+    assert args[1] in ("http2", "quic", "auto")
+    assert 1 <= int(args[3]) <= tunnel.MAX_HA_CONNECTIONS
+    if proto == "carrier-pigeon":
+        assert args[1] == tunnel.DEFAULT_PROTOCOL
+    else:
+        assert args[3] == str(tunnel.DEFAULT_HA_CONNECTIONS)
 
 
 def test_changed_token_restarts_and_cleared_token_stops(tmp_path, token):
