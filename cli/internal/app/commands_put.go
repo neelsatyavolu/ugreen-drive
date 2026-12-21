@@ -206,24 +206,32 @@ func mkdirAll(ctx context.Context, client *api.Client, dirs []string, known map[
 			if p == "" || known[p] {
 				continue
 			}
-			parent, name := api.SplitPath(p)
-			_, err := client.Mkdir(ctx, parent, name)
-			var apiErr *api.Error
-			if errors.As(err, &apiErr) && apiErr.Status == http.StatusConflict {
-				entry, found, statErr := client.Stat(ctx, p)
-				if statErr != nil {
-					return statErr
-				}
-				if !found || !entry.IsDir {
-					return &api.Error{Status: http.StatusConflict, Detail: p + " exists on the Drive and is not a folder"}
-				}
-				err = nil
-			}
-			if err != nil {
-				return fmt.Errorf("create folder %s: %w", p, err)
+			if err := mkdirOne(ctx, client, p); err != nil {
+				return err
 			}
 			known[p] = true
 		}
+	}
+	return nil
+}
+
+// mkdirOne creates one folder whose parent exists; one already there is fine.
+func mkdirOne(ctx context.Context, client *api.Client, p string) error {
+	parent, name := api.SplitPath(p)
+	_, err := client.Mkdir(ctx, parent, name)
+	var apiErr *api.Error
+	if errors.As(err, &apiErr) && apiErr.Status == http.StatusConflict {
+		entry, found, statErr := client.Stat(ctx, p)
+		if statErr != nil {
+			return statErr
+		}
+		if !found || !entry.IsDir {
+			return &api.Error{Status: http.StatusConflict, Detail: p + " exists on the Drive and is not a folder"}
+		}
+		err = nil
+	}
+	if err != nil {
+		return fmt.Errorf("create folder %s: %w", p, err)
 	}
 	return nil
 }

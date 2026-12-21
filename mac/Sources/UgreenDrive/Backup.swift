@@ -21,14 +21,17 @@ final class BackupController: ObservableObject {
         (15, "Every 15 minutes"), (60, "Every hour"), (360, "Every 6 hours"), (1440, "Once a day"),
     ]
 
-    enum Phase: String { case scanning, checking, uploading, deleting }
+    enum Phase: String { case scanning, checking, folders, uploading, deleting }
 
     struct Progress: Equatable {
         var filesDone = 0, filesTotal = 0
         var bytesDone: Int64 = 0, bytesTotal: Int64 = 0
         var current = ""
 
-        var fraction: Double { bytesTotal > 0 ? min(1, Double(bytesDone) / Double(bytesTotal)) : 0 }
+        var fraction: Double {
+            if bytesTotal > 0 { return min(1, Double(bytesDone) / Double(bytesTotal)) }
+            return filesTotal > 0 ? min(1, Double(filesDone) / Double(filesTotal)) : 0 // creating folders
+        }
     }
 
     struct Outcome: Codable, Equatable {

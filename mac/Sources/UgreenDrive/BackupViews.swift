@@ -267,6 +267,7 @@ struct BackupStatusRow: View {
             switch backup.phase {
             case .scanning?: return "Looking for changes" + inFolder + "…"
             case .checking?: return "Checking the Drive…"
+            case .folders?: return "Creating folders" + inFolder + "…"
             case .deleting?: return "Tidying up…"
             default: return "Backing up" + inFolder + "…"
             }
@@ -290,6 +291,9 @@ struct BackupStatusRow: View {
     private var detail: String? {
         if backup.isRunning {
             let p = backup.progress
+            if backup.phase == .folders, p.filesTotal > 0 {
+                return "\(p.filesDone.formatted()) of \(p.filesTotal.formatted()) folders on the Drive"
+            }
             guard backup.phase == .uploading, p.filesTotal > 0 else { return nil }
             return "\(p.filesDone)/\(p.filesTotal) files · \(Formatting.bytes(p.bytesDone)) of \(Formatting.bytes(p.bytesTotal))"
         }

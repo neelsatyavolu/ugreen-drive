@@ -230,6 +230,37 @@ func TestBackupSkipsBuildAndCacheFolders(t *testing.T) {
 	}
 }
 
+// A first backup makes every folder it needs (many at once); one that can't
+// be made fails only the files inside it.
+func TestBackupCreatesDeepFoldersAndIsolatesAFailedOne(t *testing.T) {
+	h := newHarness(t)
+	h.drive.dir("#recycle")
+	tree := map[string]string{"Docs/x.txt": "x"}
+	for i := 0; i < 40; i++ {
+		tree[fmt.Sprintf("p%02d/a/b/c/f.txt", i)] = "f"
+	}
+	root := localTree(t, tree)
+	h.drive.dir("Backups")
+	h.drive.dir("Backups/Mac")
+	h.drive.put("Backups/Mac/Docs", "a file where a folder goes")
+	h.env.Now = func() time.Time { return time.Unix(1_800_000_000, 0) }
+	if code := h.run("--json", "backup", root, "Backups/Mac", "--state", filepath.Join(t.TempDir(), "s.json")); code != 1 {
+		t.Fatalf("exit %d: %s", code, h.stderr)
+	}
+	var out backupOut
+	if err := json.Unmarshal(h.stdout.Bytes(), &out); err != nil {
+		t.Fatalf("result %q: %v", h.stdout, err)
+	}
+	for i := 0; i < 40; i++ {
+		if got := h.data(t, fmt.Sprintf("Backups/Mac/p%02d/a/b/c/f.txt", i)); got != "f" {
+			t.Fatalf("p%02d: %q", i, got)
+		}
+	}
+	if len(out.Failed) != 1 || out.Failed[0].Path != "Backups/Mac/Docs/x.txt" {
+		t.Fatalf("failed %+v", out.Failed)
+	}
+}
+
 // The Drive moved to a new address: the backup keeps what it knew (no hashing
 // every file, owned files can still be removed), checking the Drive in full once.
 func TestBackupKeepsItsStateWhenTheDriveMoves(t *testing.T) {
@@ -298,7 +329,7 @@ func TestBackupProgressEventsAreJSONLines(t *testing.T) {
 			phases = append(phases, ev["phase"].(string))
 		}
 	}
-	if strings.Join(phases, ",") != "scanning,checking,uploading,deleting" {
+	if strings.Join(phases, ",") != "scanning,checking,folders,uploading,deleting" {
 		t.Fatalf("phases %v", phases)
 	}
 }
