@@ -6,7 +6,9 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"io/fs"
 	"net/http"
+	"os"
 	"path"
 	"path/filepath"
 	"sort"
@@ -103,6 +105,7 @@ type backupResult struct {
 	PendingDelete int            `json:"pending_delete"`
 	Conflicts     []string       `json:"conflicts"`
 	Failed        []failedUpload `json:"failed"`
+	Vanished      int            `json:"vanished"` // deleted on this computer while the backup ran
 	Unseen        int            `json:"unseen"`
 	Unreadable    []string       `json:"unreadable"` // local paths it couldn't read (first 50)
 	UnreadableN   int            `json:"unreadable_count"`
@@ -370,19 +373,20 @@ func cmdBackup(ctx context.Context, r *runner, args []string) error {
 			plan.keep[job.file.Rel] = prev
 		}
 	}
+	// Before saving: a state file inside localRoot would bring a vanished root back.
+	failed, vanished := splitVanished(batch.Failed, localRoot, root)
 	state.Files, state.Missing = plan.keep, plan.missing
 	if err := state.Save(*stateFile); err != nil {
 		return err
 	}
 
-	failed := batch.Failed
 	for remote := range deleteFailed {
 		failed = append(failed, failedUpload{remote, "couldn't move to the Recycle bin"})
 	}
 	result := backupResult{
 		Uploaded: len(batch.Uploaded), Bytes: batch.Bytes,
 		Unchanged: plan.unchanged, Deleted: deleted, PendingDelete: plan.pending,
-		Conflicts: append(append(plan.conflicts, batch.Conflicts...), batch.Exists...), Failed: failed,
+		Conflicts: append(append(plan.conflicts, batch.Conflicts...), batch.Exists...), Failed: failed, Vanished: vanished,
 		Unseen: len(scan.Unseen), Verified: in.full, ElapsedMS: time.Since(started).Milliseconds(),
 		NoRecycleBin: noRecycle, Unreadable: scan.Unreadable[:min(len(scan.Unreadable), 50)],
 		UnreadableN: len(scan.Unreadable),
@@ -401,6 +405,9 @@ func cmdBackup(ctx context.Context, r *runner, args []string) error {
 		}
 		for _, p := range result.Conflicts {
 			fmt.Fprintf(w, "Conflict, skipped: %s\n", p)
+		}
+		if result.Vanished > 0 {
+			fmt.Fprintf(w, "Deleted here while the backup ran, not backed up: %d file(s)\n", result.Vanished)
 		}
 		if result.UnreadableN > 0 {
 			fmt.Fprintf(w, "Couldn't read %d item(s), not backed up (check permissions):\n", result.UnreadableN)
@@ -425,6 +432,25 @@ func cmdBackup(ctx context.Context, r *runner, args []string) error {
 		return exitError{ExitConflict, fmt.Sprintf("%d conflict(s): the Drive has a folder where a file goes", len(result.Conflicts))}
 	}
 	return nil
+}
+
+// splitVanished takes out the failures whose local file is gone: a run lists
+// every file first and can send some hours later, so files deleted meanwhile
+// are expected. If the whole backed-up folder is gone (a disk unplugged), they
+// all stay failures.
+func splitVanished(failures []failedUpload, localRoot, root string) (failed []failedUpload, vanished int) {
+	if _, err := os.Stat(localRoot); err != nil {
+		return failures, 0
+	}
+	for _, f := range failures {
+		rel := strings.TrimPrefix(strings.TrimPrefix(f.Path, root), "/")
+		if _, err := os.Lstat(filepath.Join(localRoot, filepath.FromSlash(rel))); errors.Is(err, fs.ErrNotExist) {
+			vanished++
+			continue
+		}
+		failed = append(failed, f)
+	}
+	return failed, vanished
 }
 
 // phase tells the Mac app what the backup is doing (with --progress).

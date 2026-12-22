@@ -55,6 +55,7 @@ type fakeDrive struct {
 	lanPaths   []string       // their paths, in order
 	uploads    int            // finished uploads (simple or chunked)
 	failUpload bool           // uploads fail with 507 (e.g. quota)
+	onMkdir    func()         // runs after each new folder (tests delete files mid-backup)
 	truncate   map[string]int // path → download is cut off after N bytes
 	rangeBytes int64          // bytes asked for by ranged downloads
 	meDelay    time.Duration  // /api/me answers this late (UGOS can be slow)
@@ -372,6 +373,9 @@ func (d *fakeDrive) serve(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		d.dir(p)
+		if d.onMkdir != nil {
+			d.onMkdir()
+		}
 		writeJSON(w, 200, d.entry(p))
 	case "/api/delete":
 		if d.failDelete {

@@ -22,6 +22,7 @@ type backupOut struct {
 	Deleted       []string       `json:"deleted"`
 	PendingDelete int            `json:"pending_delete"`
 	Failed        []failedUpload `json:"failed"`
+	Vanished      int            `json:"vanished"`
 	Verified      bool           `json:"verified"`
 }
 
@@ -601,5 +602,61 @@ func TestBackupRetriesAConnectionTimeoutWhileTheRunIsLive(t *testing.T) {
 	}
 	if passingFailure(context.Background(), &api.Error{Status: 404}) {
 		t.Fatal("not found is final")
+	}
+}
+
+// A long backup lists files first and sends them later: one deleted in between
+// isn't a failure, while one that's still there and can't be sent is.
+func TestBackupAFileDeletedWhileItRunsIsNotAFailure(t *testing.T) {
+	h := newHarness(t)
+	root := localTree(t, map[string]string{"keep.txt": "k", "old/a.txt": "a", "old/b.txt": "b"})
+	h.drive.onMkdir = func() { os.RemoveAll(filepath.Join(root, "old")) }
+	state := filepath.Join(t.TempDir(), "s.json")
+	now := time.Unix(1_800_000_000, 0)
+	out := h.backup(t, now, root, state) // exits 0
+	if out.Uploaded != 1 || out.Vanished != 2 || len(out.Failed) != 0 {
+		t.Fatalf("%+v", out)
+	}
+	out = h.backup(t, now.Add(time.Hour), root, state)
+	if out.Unchanged != 1 || out.Vanished != 0 || out.PendingDelete != 0 {
+		t.Fatalf("next run %+v", out)
+	}
+}
+
+func TestBackupReportsFailuresNextToDeletedFiles(t *testing.T) {
+	h := newHarness(t)
+	h.drive.failUpload = true
+	root := localTree(t, map[string]string{"keep.txt": "k", "old/a.txt": "a"})
+	h.drive.onMkdir = func() { os.RemoveAll(filepath.Join(root, "old")) }
+	h.env.Now = time.Now
+	if code := h.run("--json", "backup", root, "Backups/Mac", "--state", filepath.Join(t.TempDir(), "s")); code != ExitError {
+		t.Fatalf("exit %d: %s", code, h.stderr)
+	}
+	var out backupOut
+	if err := json.Unmarshal(h.stdout.Bytes(), &out); err != nil {
+		t.Fatal(err)
+	}
+	if out.Vanished != 1 || len(out.Failed) != 1 || out.Failed[0].Path != "Backups/Mac/keep.txt" {
+		t.Fatalf("%+v", out)
+	}
+}
+
+// The whole folder gone (a disk unplugged mid-run) is a failed backup, not a tidy-up.
+func TestBackupFailsWhenItsFolderDisappearsMidRun(t *testing.T) {
+	for _, inside := range []bool{false, true} {
+		if inside && runtime.GOOS == "windows" {
+			continue // Windows keeps a folder whose lock file is open
+		}
+		h := newHarness(t)
+		root := localTree(t, map[string]string{"a.txt": "a"})
+		state := filepath.Join(t.TempDir(), "s")
+		if inside { // saving the state must not hide the loss
+			state = filepath.Join(root, ".ugd", "s")
+		}
+		h.drive.onMkdir = func() { os.RemoveAll(root) }
+		h.env.Now = time.Now
+		if code := h.run("--json", "backup", root, "Backups/Mac", "--state", state, "--exclude", ".ugd"); code != ExitError {
+			t.Fatalf("state inside %v: exit %d: %s", inside, code, h.stderr)
+		}
 	}
 }

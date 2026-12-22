@@ -60,7 +60,7 @@ enum PreviewRenderer {
             ("new", nil, nil, nil, [:]),
             ("done", one, ok, nil, [home: ok]),
             ("running", one, nil, .uploading, [:]),
-            ("failed", one, .init(finishedAt: Date(), uploaded: 2, failed: 1, error: nil), nil, [home: .init(finishedAt: Date(), uploaded: 2, failed: 1)]),
+            ("failed", one, .init(finishedAt: Date(), uploaded: 2, failed: 1, vanished: 1_204, firstFailure: "Budget.xlsx: Drive is full"), nil, [home: .init(finishedAt: Date(), uploaded: 2, failed: 1)]),
             ("three", three, .init(finishedAt: Date(), uploaded: 44, bytes: 318_000_000, unchanged: 18_230, failed: 1), nil, perSource),
             ("three-running", three, nil, .uploading, perSource),
         ]
