@@ -643,13 +643,20 @@ func TestBackupReportsFailuresNextToDeletedFiles(t *testing.T) {
 
 // The whole folder gone (a disk unplugged mid-run) is a failed backup, not a tidy-up.
 func TestBackupFailsWhenItsFolderDisappearsMidRun(t *testing.T) {
-	h := newHarness(t)
-	root := localTree(t, map[string]string{"a.txt": "a"})
-	h.drive.onMkdir = func() { os.RemoveAll(root) }
-	h.env.Now = time.Now
-	// The state file is inside the folder: saving it must not hide the loss.
-	args := []string{"--json", "backup", root, "Backups/Mac", "--state", filepath.Join(root, ".ugd/s"), "--exclude", ".ugd"}
-	if code := h.run(args...); code != ExitError {
-		t.Fatalf("exit %d: %s", code, h.stderr)
+	for _, inside := range []bool{false, true} {
+		if inside && runtime.GOOS == "windows" {
+			continue // Windows keeps a folder whose lock file is open
+		}
+		h := newHarness(t)
+		root := localTree(t, map[string]string{"a.txt": "a"})
+		state := filepath.Join(t.TempDir(), "s")
+		if inside { // saving the state must not hide the loss
+			state = filepath.Join(root, ".ugd", "s")
+		}
+		h.drive.onMkdir = func() { os.RemoveAll(root) }
+		h.env.Now = time.Now
+		if code := h.run("--json", "backup", root, "Backups/Mac", "--state", state, "--exclude", ".ugd"); code != ExitError {
+			t.Fatalf("state inside %v: exit %d: %s", inside, code, h.stderr)
+		}
 	}
 }
