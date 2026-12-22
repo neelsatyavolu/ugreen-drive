@@ -227,6 +227,9 @@ struct BackupStatusRow: View {
                 Spacer(minLength: 6)
                 if backup.isRunning {
                     Button("Stop") { backup.cancel() }.buttonStyle(LinkButtonStyle()).font(.lexend(11.5, .medium))
+                } else if let last = backup.lastOutcome, last.failed > 0, last.firstFailure != nil, BackupFailureLog.exists {
+                    Button("Show failures") { NSWorkspace.shared.open(BackupFailureLog.url) }
+                        .buttonStyle(LinkButtonStyle()).font(.lexend(11.5, .medium))
                 }
             }
             if backup.isRunning {
@@ -242,7 +245,7 @@ struct BackupStatusRow: View {
                 Text(detail)
                     .font(isError ? .lexend(11) : .mono(10.5))
                     .foregroundStyle(isError ? Brand.danger : Brand.muted)
-                    .lineLimit(2)
+                    .lineLimit(3)
                     .truncationMode(.middle)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -310,7 +313,10 @@ struct BackupStatusRow: View {
         } else if last.pendingDelete > 0 {
             parts.append("\(last.pendingDelete) deleted here, removed after a week")
         }
-        if last.failed > 0 { parts.append("\(last.failed) failed, retried next time") }
+        if let gone = last.vanished, gone > 0 { parts.append("\(gone.formatted()) deleted here during the backup") }
+        if last.failed > 0 {
+            parts.append("\(last.failed.formatted()) failed, retried next time" + (last.firstFailure.map { " (\($0))" } ?? ""))
+        }
         if last.unreadable > 0 {
             let names = last.unreadableSample.joined(separator: ", ")
             parts.append("couldn't read \(last.unreadable.formatted()) (\(names)); allow Ugreen Drive in System Settings → Privacy & Security → Full Disk Access")

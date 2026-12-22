@@ -105,6 +105,35 @@ final class BackupOutcomeTests: XCTestCase {
         XCTAssertFalse(try XCTUnwrap(BackupController.outcome(stdout: Data(#"{"uploaded":1}"#.utf8), at: Date())).incomplete)
     }
 
+    func testFilesDeletedMidRunDontMakeItPartial() throws {
+        let gone = try XCTUnwrap(BackupController.outcome(stdout: Data(#"{"uploaded":1,"vanished":4,"failed":[]}"#.utf8), at: Date()))
+        XCTAssertEqual(gone.vanished, 4)
+        XCTAssertFalse(gone.incomplete)
+    }
+
+    func testKeepsTheFirstFailuresReasonAndReadsOlderResults() throws {
+        let json = #"{"failed":[{"path":"Mac/a.txt","error":"No space"},{"path":"Mac/b.txt","error":"Timed out"}]}"#
+        let outcome = try XCTUnwrap(BackupController.outcome(stdout: Data(json.utf8), at: Date()))
+        XCTAssertEqual(outcome.firstFailure, "a.txt: No space")
+        // Saved by a version without the new fields.
+        let saved = #"{"uploaded":1,"noRecycleBin":false,"unchanged":2,"finishedAt":0,"conflicts":0,"failed":3,"deleted":0,"unreadable":0,"pendingDelete":0,"unreadableSample":[],"bytes":5}"#
+        XCTAssertEqual(try JSONDecoder().decode(BackupController.Outcome.self, from: Data(saved.utf8)).failed, 3)
+    }
+
+    func testFailureLogListsEveryFileAndStartsOverEachRun() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+            .appendingPathComponent("backup-failures.log")
+        defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+        let first = Data(#"{"failed":[{"path":"Mac/a.txt","error":"No space"}]}"#.utf8)
+        let second = Data(#"{"failed":[{"path":"Mac/b.txt","error":"Timed out"}]}"#.utf8)
+        BackupFailureLog.append(stdout: first, to: url)
+        BackupFailureLog.append(stdout: second, to: url)
+        XCTAssertEqual(try String(contentsOf: url, encoding: .utf8), "Mac/a.txt: No space\nMac/b.txt: Timed out\n")
+        BackupFailureLog.clear(url)
+        BackupFailureLog.append(stdout: Data(#"{"failed":[]}"#.utf8), to: url)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: url.path))
+    }
+
     func testANewFolderPairStartsOver() {
         let a = BackupController.Settings(sources: [.init(path: "/Users/me", folder: "", stateName: "s")],
                                           shareID: "~me", shareName: "me", remotePath: "B")

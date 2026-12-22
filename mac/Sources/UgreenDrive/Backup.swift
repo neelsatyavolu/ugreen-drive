@@ -47,6 +47,10 @@ final class BackupController: ObservableObject {
         var unreadable = 0
         var unreadableSample: [String] = []
         var error: String?
+        /// Deleted on this Mac while the backup ran. (Optional, like firstFailure: results saved by older versions lack them.)
+        var vanished: Int?
+        /// "name: reason" of the first failed file; BackupFailureLog has them all.
+        var firstFailure: String?
 
         /// Something wasn't backed up (the run itself may have finished).
         var incomplete: Bool { failed > 0 || conflicts > 0 || unreadable > 0 }
@@ -84,6 +88,8 @@ final class BackupController: ObservableObject {
     /// describe the old folder, and a fresh run starts when it has stopped.
     private var discardRun = false
     private var runVerify = false
+    /// Keeps the Mac from idle sleeping while a backup runs.
+    private var awake: NSObjectProtocol?
     private var runAllOK = true
     private let defaults = UserDefaults.standard
     private var lastAttempt: Date? {
@@ -139,6 +145,8 @@ final class BackupController: ObservableObject {
         runResults = []
         runAllOK = true
         isRunning = true
+        BackupFailureLog.clear()
+        awake = ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .idleSystemSleepDisabled], reason: "Backing up to the Drive")
         runNext()
     }
 
@@ -234,6 +242,7 @@ final class BackupController: ObservableObject {
         var outcome = Self.outcome(stdout: stdout, at: Date())
             ?? Outcome(finishedAt: Date(), error: CLIError.from(status: status, stderr: Data(stderrTail.utf8)).localizedDescription)
         if cancelled { outcome.error = "Stopped before it finished. The next backup picks up from here." }
+        BackupFailureLog.append(stdout: stdout)
         recordSource(source, outcome, ok: status == 0)
         if status == CLIError.exitAuth {
             // Signed out: the other folders would fail the same way.
@@ -257,6 +266,8 @@ final class BackupController: ObservableObject {
         discardRun = false
         queue = []
         isRunning = false
+        if let awake { ProcessInfo.processInfo.endActivity(awake) }
+        awake = nil
         phase = nil
         current = nil
         if restart {
@@ -504,6 +515,7 @@ final class BackupController: ObservableObject {
     nonisolated static func outcome(stdout: Data, at date: Date) -> Outcome? {
         guard let obj = try? JSONSerialization.jsonObject(with: stdout) as? [String: Any] else { return nil }
         let list = { (key: String) in (obj[key] as? [Any])?.count ?? 0 }
+        let firstFailure = BackupFailureLog.failures(stdout).first.map { "\(($0.path as NSString).lastPathComponent): \($0.error)" }
         return Outcome(finishedAt: date, uploaded: obj["uploaded"] as? Int ?? 0,
                        bytes: (obj["bytes"] as? NSNumber)?.int64Value ?? 0,
                        unchanged: obj["unchanged"] as? Int ?? 0, deleted: list("deleted"),
@@ -511,7 +523,8 @@ final class BackupController: ObservableObject {
                        failed: list("failed"), conflicts: list("conflicts"),
                        noRecycleBin: obj["no_recycle_bin"] as? Bool ?? false,
                        unreadable: obj["unreadable_count"] as? Int ?? 0,
-                       unreadableSample: Array(((obj["unreadable"] as? [String]) ?? []).prefix(3)))
+                       unreadableSample: Array(((obj["unreadable"] as? [String]) ?? []).prefix(3)),
+                       vanished: obj["vanished"] as? Int, firstFailure: firstFailure)
     }
 
     /// One result for the whole run: the counts added up, and any folder's error.
@@ -522,6 +535,8 @@ final class BackupController: ObservableObject {
             all.uploaded += r.uploaded; all.bytes += r.bytes; all.unchanged += r.unchanged
             all.deleted += r.deleted; all.pendingDelete += r.pendingDelete; all.failed += r.failed
             all.conflicts += r.conflicts; all.unreadable += r.unreadable
+            all.vanished = (all.vanished ?? 0) + (r.vanished ?? 0)
+            all.firstFailure = all.firstFailure ?? r.firstFailure
             all.noRecycleBin = all.noRecycleBin || r.noRecycleBin
             all.unreadableSample = Array((all.unreadableSample + r.unreadableSample).prefix(3))
         }
