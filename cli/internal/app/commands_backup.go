@@ -373,12 +373,13 @@ func cmdBackup(ctx context.Context, r *runner, args []string) error {
 			plan.keep[job.file.Rel] = prev
 		}
 	}
+	// Before saving: a state file inside localRoot would bring a vanished root back.
+	failed, vanished := splitVanished(batch.Failed, localRoot, root)
 	state.Files, state.Missing = plan.keep, plan.missing
 	if err := state.Save(*stateFile); err != nil {
 		return err
 	}
 
-	failed, vanished := splitVanished(batch.Failed, localRoot, root)
 	for remote := range deleteFailed {
 		failed = append(failed, failedUpload{remote, "couldn't move to the Recycle bin"})
 	}

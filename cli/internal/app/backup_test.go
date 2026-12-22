@@ -647,7 +647,9 @@ func TestBackupFailsWhenItsFolderDisappearsMidRun(t *testing.T) {
 	root := localTree(t, map[string]string{"a.txt": "a"})
 	h.drive.onMkdir = func() { os.RemoveAll(root) }
 	h.env.Now = time.Now
-	if code := h.run("--json", "backup", root, "Backups/Mac", "--state", filepath.Join(t.TempDir(), "s")); code != ExitError {
+	// The state file is inside the folder: saving it must not hide the loss.
+	args := []string{"--json", "backup", root, "Backups/Mac", "--state", filepath.Join(root, ".ugd/s"), "--exclude", ".ugd"}
+	if code := h.run(args...); code != ExitError {
 		t.Fatalf("exit %d: %s", code, h.stderr)
 	}
 }
