@@ -36,7 +36,8 @@ EDITABLE_FIELDS = (
     "setup_done",
     "mcp_enabled",
 )
-_FLAG_FIELDS = frozenset({"setup_done", "mcp_enabled"})
+# "0" is an explicit off: empty falls back to the env default, which may be on.
+_FLAG_VALUES = {"setup_done": ("", "1"), "mcp_enabled": ("", "0", "1")}
 SECRET_FIELDS = frozenset({"google_client_secret", "resend_api_key", "tunnel_token"})
 _ORIGIN_FIELDS = frozenset({"public_base_url", "lan_origin"})
 _MAX_LEN = 300
@@ -187,8 +188,8 @@ def _clean_values(values: dict[str, Any]) -> dict[str, str]:
             value = clean_tunnel_token(value)
         elif len(value) > _MAX_LEN:
             raise SettingsError(f"{key} is too long")
-        if key in _FLAG_FIELDS and value not in ("", "1"):
-            raise SettingsError(f"{key} is either empty or 1")
+        if value not in _FLAG_VALUES.get(key, (value,)):
+            raise SettingsError(f"{key} is one of: {', '.join(v or 'empty' for v in _FLAG_VALUES[key])}")
         if key in _ORIGIN_FIELDS:
             value = _clean_origin(value)
         if key == "resend_from_email" and value and "@" not in value:

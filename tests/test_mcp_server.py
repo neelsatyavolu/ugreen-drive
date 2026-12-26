@@ -404,3 +404,16 @@ def test_setting_is_off_by_default_and_checked(monkeypatch):
     assert view["values"]["mcp_enabled"] == "" and view["effective"]["mcp_available"] is True
     with pytest.raises(runtime_settings.SettingsError):
         runtime_settings._clean_values({"mcp_enabled": "yes"})
+
+
+def test_settings_can_turn_off_an_env_default(monkeypatch, tmp_path):
+    import mcp_server
+    from config import Settings
+    s = Settings(config_dir=str(tmp_path), public_base_url=ORIGIN, mcp_enabled="1", session_secret="s" * 40)
+    monkeypatch.setattr(runtime_settings, "_env_defaults", {})
+    runtime_settings.apply(s)
+    assert mcp_server.enabled(s)
+    runtime_settings.update({"mcp_enabled": "0"}, None, s)
+    assert not mcp_server.enabled(s)
+    runtime_settings.update({"mcp_enabled": "1"}, None, s)
+    assert mcp_server.enabled(s)

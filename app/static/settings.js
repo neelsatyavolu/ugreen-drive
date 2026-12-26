@@ -124,7 +124,7 @@ function readValues(form) {
     if (value) values[key] = value;
     if (data.get(`clear:${key}`)) clear.push(key);
   }
-  values.mcp_enabled = data.get("mcp_enabled") ? "1" : "";
+  values.mcp_enabled = data.get("mcp_enabled") ? "1" : "0";
   return { ...values, clear };
 }
 

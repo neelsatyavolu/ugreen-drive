@@ -95,7 +95,7 @@ Every tool takes a `share` from `list_drives`, runs in a worker thread, and uses
 
 ### Settings
 
-Settings gets a "Claude connector" switch, saved as `mcp_enabled` (empty or `1`) in `EDITABLE_FIELDS`. It shows the address to copy into claude.ai. Without an HTTPS public address the switch is unavailable and says why.
+Settings gets a "Claude connector" switch, saved as `mcp_enabled` (`1`, or `0` so it also overrides an env default) in `EDITABLE_FIELDS`. It shows the address to copy into claude.ai. Without an HTTPS public address the switch is unavailable and says why.
 
 ## Known risks
 
