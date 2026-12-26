@@ -86,6 +86,8 @@ Every tool takes a `share` from `list_drives`, runs in a worker thread, and uses
 
 - `read_file` returns at most 100,000 characters per call and says how to get the next part (claude.ai's limit is about 150,000). PDF text uses `pypdf`; a scanned PDF returns a message that it has no text. Images are scaled down to 1568 px. Other types return details only.
 - PDFs over 50 MB and images over 50 MB are refused, so one request can't exhaust the NAS.
+- PDFs are parsed in a child process as the NAS user, limited to 30 seconds and 1 GB.
+- Change tools also need UGOS write permission on the share, since file modes can be looser than it.
 - `#recycle` is refused by every tool. Without that, a move into it would be a delete.
 - Read tools are marked read-only and `write_text_file` is marked destructive, so Claude can ask before using it.
 - Errors are the short `FSError` messages; no host paths.

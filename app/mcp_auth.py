@@ -33,6 +33,7 @@ from starlette.concurrency import run_in_threadpool
 import cli_tokens
 from config import get_settings
 from fsops import as_root
+import users
 from users import resolve_nas_user
 
 READ = "drive:read"
@@ -125,9 +126,18 @@ def allowed_redirect(uri: str) -> bool:
     )
 
 
+def _account(username: str, uid: int) -> Any:
+    """The NAS account, if it still has this uid. The live host file decides when there is one:
+    the container's own /etc/passwd goes stale once UGOS rewrites it (see users._HOST_PASSWD)."""
+    rows = users._iter_passwd_file(users._HOST_PASSWD)
+    if not rows:
+        return cli_tokens._nas_account(username, uid)
+    return next((pw for pw in rows if pw.pw_name == username and pw.pw_uid == uid and uid >= 1000), None)
+
+
 def _account_ok(row: Any) -> bool:
     """The NAS user still exists with the same uid, and a linked email is still theirs."""
-    if cli_tokens._nas_account(row["username"], row["uid"]) is None:
+    if _account(row["username"], row["uid"]) is None:
         return False
     if not row["email"]:
         return True
@@ -171,10 +181,9 @@ def _take_request(conn: sqlite3.Connection, request_id: str) -> tuple[str, Autho
     return row["client_id"], AuthorizationParams.model_validate_json(row["params"])
 
 
-def approve(request_id: str, *, username: str, email: str, change: bool) -> str | None:
+def approve(request_id: str, *, username: str, uid: int, email: str, change: bool) -> str | None:
     """Close the request with a one-time code. Returns where to send the browser."""
-    account = cli_tokens._nas_account(username)
-    if account is None:
+    if _account(username, uid) is None:  # the session may outlive its NAS account
         return None
     code = secrets.token_urlsafe(32)
     with _database() as conn:
@@ -187,7 +196,7 @@ def approve(request_id: str, *, username: str, email: str, change: bool) -> str 
         conn.execute(
             "INSERT INTO codes VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
             (_hash(code), client_id, params.model_dump_json(), " ".join(scopes),
-             username, account.pw_uid, email or "", time.time() + CODE_TTL_S),
+             username, uid, email or "", time.time() + CODE_TTL_S),
         )
         conn.execute("UPDATE clients SET approved = 1 WHERE id = ?", (client_id,))
     return _redirect(params, code=code)
@@ -287,6 +296,8 @@ class Provider(OAuthAuthorizationServerProvider[AuthorizationCode, RefreshToken,
     async def authorize(self, client: OAuthClientInformationFull, params: AuthorizationParams) -> str:
         if params.resource is not None and params.resource.rstrip("/") != self.resource:
             raise AuthorizeError("invalid_target", "That isn't this drive's address")
+        # Bound now, so a code can't follow the drive to a new public address.
+        params = params.model_copy(update={"resource": self.resource})
         request_id = secrets.token_urlsafe(32)
 
         def write() -> None:
@@ -313,6 +324,8 @@ class Provider(OAuthAuthorizationServerProvider[AuthorizationCode, RefreshToken,
             if not _account_ok(row):
                 return None
             params = AuthorizationParams.model_validate_json(row["params"])
+            if params.resource != self.resource:
+                return None
             return AuthorizationCode(
                 code=authorization_code,
                 scopes=row["scopes"].split(),
@@ -391,7 +404,7 @@ class Provider(OAuthAuthorizationServerProvider[AuthorizationCode, RefreshToken,
                     return None
                 if now - link["last_used_at"] >= TOUCH_INTERVAL_S:
                     conn.execute("UPDATE connections SET last_used_at = ? WHERE id = ?", (now, link["id"]))
-            account = cli_tokens._nas_account(link["username"], link["uid"])
+            account = _account(link["username"], link["uid"])
             if account is None:
                 return None
             return AccessToken(

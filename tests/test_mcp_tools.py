@@ -1,4 +1,3 @@
-import pwd
 import sys
 from pathlib import Path
 
@@ -11,6 +10,7 @@ from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "app"))
 import mcp_auth  # noqa: E402
+import mcp_pdf  # noqa: E402
 import mcp_tools as tools  # noqa: E402
 
 
@@ -175,8 +175,45 @@ def test_pdf_text_by_page(root, reader, monkeypatch):
     _pdf(root / "doc.pdf", ["Alpha", "Beta"])
     monkeypatch.setattr(tools, "PDF_MAX_PAGES", 1)
     first = tools.read_file("Documents", "doc.pdf")[1]
-    assert "Alpha" in first and "Beta" not in first and "offset=1" in first
-    assert "Beta" in tools.read_file("Documents", "doc.pdf", offset=1)[1]
+    assert "Alpha" in first and "Beta" not in first and f"offset={mcp_pdf.PAGE_STRIDE}]" in first
+    assert "Beta" in tools.read_file("Documents", "doc.pdf", offset=mcp_pdf.PAGE_STRIDE)[1]
+
+
+def test_long_pdf_page_continues(root, reader, monkeypatch):
+    _pdf(root / "long.pdf", ["ABCDEFGHIJ", "KL"])
+    monkeypatch.setattr(tools, "READ_BYTES", 4)
+    offset, seen = 0, ""
+    for _ in range(20):
+        body, more, rest = tools.read_file("Documents", "long.pdf", offset=offset)[1].partition("\n\n[More to read")
+        seen += "".join(line for line in body.split("\n") if not line.startswith("[Page"))
+        if not more:
+            break
+        offset = int(rest.split("offset=")[1].rstrip("]"))
+    assert seen == "ABCDEFGHIJKL"
+
+
+def test_stuck_pdf_is_stopped(root, reader, monkeypatch, tmp_path):
+    script = tmp_path / "stuck.py"
+    script.write_text("import time; time.sleep(60)")
+    monkeypatch.setattr(tools, "_PDF_SCRIPT", script)
+    monkeypatch.setattr(tools, "PDF_BUDGET_S", 1)
+    _pdf(root / "doc.pdf", ["x"])
+    with pytest.raises(ToolError, match="too long"):
+        tools.read_file("Documents", "doc.pdf")
+
+
+def test_share_that_is_read_only_in_ugos_stays_so(root, editor, monkeypatch):
+    monkeypatch.setattr(tools, "list_shares_for_user", lambda *a: [{"id": "Documents", "can_read": True, "can_write": False}])
+    for call in (
+        lambda: tools.write_text_file("Documents", "new.txt", "x"),
+        lambda: tools.create_folder("Documents", "New"),
+        lambda: tools.rename_item("Documents", "notes.txt", "b.txt"),
+        lambda: tools.move_item_to("Documents", "notes.txt", "Taxes"),
+    ):
+        with pytest.raises(ToolError, match="only read"):
+            call()
+    assert (root / "notes.txt").exists() and not (root / "new.txt").exists()
+    assert "hello" in tools.read_file("Documents", "notes.txt")
 
 
 def test_scanned_pdf_says_so(root, reader):

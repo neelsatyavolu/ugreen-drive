@@ -35,6 +35,7 @@ app/cli_tokens.py        Mac app / `ugd` sign-ins: PKCE codes and hashed bearer 
 app/mcp_server.py        Claude connector: serves /mcp and its OAuth routes, on/off, rate limits
 app/mcp_auth.py          Claude connector sign-ins: clients, consent requests, hashed tokens
 app/mcp_tools.py         What Claude can do; no delete, share links, personal folders or #recycle
+app/mcp_pdf.py           PDF text for the connector, in a limited child process
 app/tunnel.py            Runs cloudflared from the saved tunnel token (main process only)
 app/recycle_purge.py     Daily purge of old #recycle entries in every shared folder
 app/static/              index.html, app.js, api.js, settings.js, setup.js (first-run), viewer.js, player.js, share.*

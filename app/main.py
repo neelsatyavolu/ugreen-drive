@@ -2354,7 +2354,7 @@ def api_mcp_authorize(
     else:
         email = str(user.get("email") or "") if user.get("via") in ("google", "email") else ""
         target = mcp_auth.approve(
-            request_id, username=str(user["username"]), email=email, change=access == "change"
+            request_id, username=str(user["username"]), uid=int(user["uid"]), email=email, change=access == "change"
         )
     if target is None:
         raise HTTPException(status_code=400, detail=_MCP_EXPIRED)

@@ -9,9 +9,11 @@ from __future__ import annotations
 import codecs
 import functools
 import io
+import json
 import logging
 import os
-import time
+import subprocess
+import sys
 import warnings
 from contextlib import contextmanager
 from pathlib import Path
@@ -23,12 +25,12 @@ from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
 from PIL import Image as PILImage, ImageOps, UnidentifiedImageError
 from pydantic import Field
-from pypdf import PdfReader
 
 from fsops import (
     RECYCLE_NAME,
     AuthorizedFile,
     FSError,
+    as_root,
     drive_root,
     list_dir,
     mkdir,
@@ -52,7 +54,8 @@ MEDIA_MAX_BYTES = 50 * 1024 * 1024
 IMAGE_MAX_PIXELS = 100_000_000
 IMAGE_EDGE = 1568
 PDF_MAX_PAGES = 50
-PDF_BUDGET_S = 30.0
+PDF_BUDGET_S = 30
+_PDF_SCRIPT = Path(__file__).with_name("mcp_pdf.py")
 
 IMAGE_EXTS = frozenset({".jpg", ".jpeg", ".png", ".gif", ".webp", ".bmp", ".tif", ".tiff"})
 
@@ -101,15 +104,23 @@ def _tool(change: bool = False) -> Callable[[Callable[..., Any]], Callable[..., 
 
 
 @contextmanager
-def _open_share(share: str, user: dict[str, Any]) -> Iterator[None]:
+def _open_share(share: str, user: dict[str, Any], change: bool = False) -> Iterator[None]:
     share = share.strip()
     if not share or personal_owner(share) is not None:
         raise FSError("No such shared folder. Call list_drives for the ones you can use.", 404)
     # normalize_share_for_user falls back to another share; never act on one Claude didn't name.
     if normalize_share_for_user(share, user["username"], user["uid"], user["gid"]) != share:
         raise FSError("No such shared folder. Call list_drives for the ones you can use.", 404)
+    if change and not _can_write(share, user):
+        raise FSError("You can only read that shared folder", 403)
     with use_share_root(share_path(share)):
         yield
+
+
+def _can_write(share: str, user: dict[str, Any]) -> bool:
+    """UGOS's own write list. File modes alone can be looser than it."""
+    rows = list_shares_for_user(user["username"], user["uid"], user["gid"])
+    return any(row["id"] == share and row.get("can_write") for row in rows)
 
 
 def _is_recycle(path: str) -> bool:
@@ -160,33 +171,29 @@ def _read_text(file: AuthorizedFile, offset: int) -> tuple[str, int | None]:
     return text, None if last else end
 
 
-def _read_pdf(file: AuthorizedFile, offset: int) -> tuple[str, int | None]:
-    """Text of whole pages from page index `offset`, and the next page index."""
-    deadline = time.monotonic() + PDF_BUDGET_S
-    parts: list[str] = []
-    size = 0
-    page = offset
-    with os.fdopen(os.dup(file.fd), "rb") as stream:
-        stream.seek(0)
+def _read_pdf(file: AuthorizedFile, offset: int, user: dict[str, Any]) -> tuple[str, int | None]:
+    """PDF text from a limited child process (mcp_pdf.py), and where the next part starts."""
+    command = [sys.executable, "-I", str(_PDF_SCRIPT), str(offset), str(READ_BYTES), str(PDF_MAX_PAGES), str(PDF_BUDGET_S)]
+    identity: dict[str, Any] = {}
+    if os.getuid() == 0:
+        identity = {"user": user["uid"], "group": user["gid"], "extra_groups": []}
+    file.rewind()
+    with as_root():  # another thread may hold a NAS user's euid, which can't switch users
+        child = subprocess.Popen(command, stdin=file.fd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                                 cwd="/", env={}, **identity)
+    with child:
         try:
-            reader = PdfReader(stream)
-            if reader.is_encrypted and not reader.decrypt(""):
-                raise FSError("That PDF is password protected")
-            total = len(reader.pages)
-            while page < total and page - offset < PDF_MAX_PAGES:
-                text = (reader.pages[page].extract_text() or "")[:READ_BYTES]
-                if parts and (size + len(text) > READ_BYTES or time.monotonic() > deadline):
-                    break
-                parts.append(f"[Page {page + 1} of {total}]\n{text}")
-                size += len(text)
-                page += 1
-        except FSError:
-            raise
-        except Exception as e:  # pypdf raises many types on a damaged file
-            raise FSError("Couldn't read that PDF") from e
-    if parts and size == 0:
-        parts.append("(No text on these pages. This may be a scanned PDF, which can't be read here.)")
-    return "\n\n".join(parts), page if page < total else None
+            out, _ = child.communicate(timeout=PDF_BUDGET_S)
+        except subprocess.TimeoutExpired:
+            child.kill()
+            raise FSError("That PDF takes too long to read") from None
+    try:
+        data = json.loads(out)
+    except ValueError:  # killed by a limit
+        raise FSError("Couldn't read that PDF") from None
+    if "error" in data:
+        raise FSError(data["error"])
+    return data["text"], data["next"]
 
 
 def _read_image(file: AuthorizedFile) -> Image:
@@ -219,7 +226,7 @@ def _read(path: str, user: dict[str, Any], offset: int) -> list[Any]:
                 raise FSError("That file is over 50 MB, too large to open here", 413)
             if ext != ".pdf":
                 return [about, _read_image(file)]
-            text, following = _read_pdf(file, offset)
+            text, following = _read_pdf(file, offset, user)
         elif b"\0" in os.pread(file.fd, 8192, 0):
             return [f"{about}: this kind of file can't be read as text."]
         else:
@@ -300,7 +307,7 @@ def write_text_file(
     data = content.encode("utf-8", errors="replace")
     if len(data) > WRITE_MAX_BYTES:
         raise FSError("Text files are limited to 1 MB here", 413)
-    with _open_share(share, user):
+    with _open_share(share, user, change=True):
         parent, name = _split(path)
         _safe(f"{parent}/{name}")  # an existing symlink could point into the recycle bin
         return _brief(write_upload_stream(
@@ -313,7 +320,7 @@ def write_text_file(
 def create_folder(share: Share, path: ItemPath) -> dict[str, Any]:
     """Create one folder. The folder it goes in must already exist."""
     user = _user(change=True)
-    with _open_share(share, user):
+    with _open_share(share, user, change=True):
         parent, name = _split(path)
         return _brief(mkdir(parent, name, user["uid"], user["gid"]))
 
@@ -324,7 +331,7 @@ def rename_item(
 ) -> dict[str, Any]:
     """Rename a file or folder. Refuses a name that is already taken."""
     user = _user(change=True)
-    with _open_share(share, user):
+    with _open_share(share, user, change=True):
         return _brief(rename(_safe(path), _new_name(new_name), user["uid"], user["gid"]))
 
 
@@ -335,7 +342,7 @@ def move_item_to(
 ) -> dict[str, Any]:
     """Move a file or folder within the same shared folder. Never replaces anything."""
     user = _user(change=True)
-    with _open_share(share, user):
+    with _open_share(share, user, change=True):
         return _brief(move_item(_safe(path), _safe(to_folder), user["uid"], user["gid"]))
 
 

@@ -54,6 +54,7 @@ def world(tmp_path, monkeypatch):
     share.mkdir()
     (share / "notes.txt").write_text("hello")
     monkeypatch.setattr(mcp_tools, "share_path", lambda s: share)
+    monkeypatch.setattr(mcp_tools, "list_shares_for_user", lambda *a: [{"id": "Documents", "can_read": True, "can_write": True}])
     monkeypatch.setattr(mcp_tools, "normalize_share_for_user", lambda s, *a: "Documents")
     monkeypatch.setattr(main, "share_path", lambda s: share)
     monkeypatch.setattr(main, "normalize_share_for_user", lambda s, *a: "Documents")
@@ -287,6 +288,30 @@ def test_removed_or_recreated_nas_user_loses_access(client, world):
     del world["accounts"]["alex"]
     assert rpc(client, tokens["access_token"]).status_code == 401
     assert refresh(client, client_id, tokens["refresh_token"]).status_code == 400
+
+
+def test_live_host_accounts_win_over_the_stale_container_copy(client, world, monkeypatch, tmp_path):
+    host = tmp_path / "passwd"
+    host.write_text("alex:x:1001:100::/home/alex:/bin/sh\nsam:x:1002:100::/home/sam:/bin/sh\n")
+    monkeypatch.setattr(mcp_auth.users, "_HOST_PASSWD", host)
+    _, tokens = connect(client)
+    assert rpc(client, tokens["access_token"]).status_code == 200
+    host.write_text("sam:x:1002:100::/home/sam:/bin/sh\n")  # getpwnam still finds alex
+    assert rpc(client, tokens["access_token"]).status_code == 401
+
+
+def test_old_session_cannot_approve_for_a_recreated_account(client, world):
+    request_id = query(start(client, register(client).json()["client_id"]))["request"]
+    world["accounts"]["alex"] = 1002  # the session still says 1001
+    assert answer(client, request_id).status_code == 400
+
+
+def test_code_does_not_follow_a_new_public_address(client, monkeypatch):
+    client_id = register(client).json()["client_id"]
+    request_id = query(start(client, client_id, resource=None))["request"]
+    code = query(answer(client, request_id))["code"]
+    monkeypatch.setattr(main.settings, "public_base_url", "https://new.example.com")
+    assert redeem(client, client_id, code, resource="https://new.example.com/mcp").json()["error"] == "invalid_grant"
 
 
 def test_unlinked_email_loses_access(client, world, monkeypatch):
