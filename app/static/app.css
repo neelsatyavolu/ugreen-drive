@@ -5328,6 +5328,47 @@ a.share__crumb:hover {
   gap: 8px;
   margin-top: 24px;
 }
+/* Claude connector approval (/mcp/authorize): the access choice as hairline rows. */
+.mcp-access {
+  margin: 20px 0;
+  padding: 0;
+  border: 0;
+}
+.mcp-access legend {
+  padding: 0 0 8px;
+  font-size: 13px;
+  font-weight: 500;
+}
+.mcp-access__option {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 12px 0;
+  border-top: 1px solid hsl(var(--border));
+  cursor: pointer;
+}
+.mcp-access__option[hidden] {
+  display: none;
+}
+.mcp-access__option:last-child {
+  border-bottom: 1px solid hsl(var(--border));
+}
+.mcp-access__option input {
+  flex: none;
+  margin: 4px 0 0;
+  accent-color: hsl(var(--primary));
+}
+.mcp-access__option strong,
+.mcp-access__option strong + span {
+  display: block;
+}
+.mcp-access__option strong {
+  font-weight: 500;
+}
+.mcp-access__option strong + span {
+  color: hsl(var(--muted-foreground));
+  font-size: 13.5px;
+}
 /* ---------------------------------------------------------------------------
    First-run setup (setup.js): a full screen for NAS admins, steps on the left
    as hairline rows, one question at a time on the right.

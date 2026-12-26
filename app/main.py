@@ -36,6 +36,8 @@ from chunk_upload import (
     write_chunk,
 )
 import cli_tokens
+import mcp_auth
+import mcp_server
 from config import get_settings, require_strong_session_secret
 import personal_folders
 import runtime_settings
@@ -98,6 +100,7 @@ from shares import (
 from ugos_api import nas_otp_login, nas_password_login
 from users import _pwd_user, linux_user_email, list_nas_usernames, resolve_nas_user
 settings = runtime_settings.apply(get_settings())
+mcp_connector = mcp_server.Connector(settings)
 
 
 @asynccontextmanager
@@ -112,6 +115,7 @@ async def lifespan(app):
     try:
         yield
     finally:
+        await mcp_connector.aclose()
         personal_folders.stop_worker()
         recycle_purge.stop_worker()
         if os.environ.get("IFD_UPLOAD_WORKER") != "1":
@@ -145,10 +149,10 @@ async def asset_cache_headers(request: Request, call_next):  # type: ignore[no-u
         # CDN-Cache-Control keeps Cloudflare from storing private JPEGs at the edge.
         response.headers["Cache-Control"] = "private, max-age=604800"
         response.headers["CDN-Cache-Control"] = "no-store"
-    elif path == "/assets/cli-authorize.html":
-        response.headers.update(_CLI_PAGE_HEADERS)
+    elif path in ("/assets/cli-authorize.html", "/assets/mcp-authorize.html"):
+        response.headers.update(_CLI_PAGE_HEADERS if path.endswith("/cli-authorize.html") else _MCP_PAGE_HEADERS)
         response.headers["Cache-Control"] = "no-store"
-    elif path.startswith(("/api/", "/auth/", "/cli/", "/mac/")):
+    elif path.startswith(("/api/", "/auth/", "/cli/", "/mac/", "/mcp", "/.well-known/")) or path in mcp_server.PATHS:
         # Listings differ by X-Drive-Share / ?share= — must not be shared-cached.
         response.headers["Cache-Control"] = "private, no-store, no-cache, must-revalidate"
         response.headers["CDN-Cache-Control"] = "no-store"
@@ -2271,14 +2275,16 @@ async def api_cli_token(request: Request) -> dict[str, Any]:
 def api_cli_sessions(request: Request) -> dict[str, Any]:
     user = _require_user(request)
     current = user.get("cli_token_id")
-    rows = cli_tokens.list_for(str(user["username"]))
+    rows = cli_tokens.list_for(str(user["username"])) + mcp_auth.list_for(str(user["username"]))
+    rows.sort(key=lambda row: row["last_used_at"], reverse=True)
     return {"sessions": [{**row, "current": row["id"] == current} for row in rows]}
 
 
 @app.delete("/api/cli/sessions/{token_id}")
 def api_cli_revoke(request: Request, token_id: str) -> dict[str, bool]:
     user = _require_user(request)
-    if not cli_tokens.revoke(token_id, str(user["username"])):
+    store = mcp_auth if token_id.startswith(mcp_auth.CONNECTION_PREFIX) else cli_tokens
+    if not store.revoke(token_id, str(user["username"])):
         raise HTTPException(status_code=404, detail="App sign-in not found")
     return {"ok": True}
 
@@ -2289,6 +2295,74 @@ def api_cli_logout(request: Request) -> dict[str, bool]:
     if not token or not cli_tokens.revoke_token(token):
         raise HTTPException(status_code=401, detail="Not signed in")
     return {"ok": True}
+
+
+# ---------------------------------------------------------------------------
+# Claude connector: the consent page. The rest is app/mcp_server.py.
+# ---------------------------------------------------------------------------
+_MCP_PAGE_HEADERS = {
+    **_CLI_PAGE_HEADERS,
+    # The form's 303 goes to Claude's callback, which may redirect once more;
+    # browsers check every hop. Loopback is Claude Code.
+    "Content-Security-Policy": _CLI_PAGE_HEADERS["Content-Security-Policy"].replace(
+        "form-action 'self' http://127.0.0.1:*",
+        "form-action 'self' https://claude.ai https://*.claude.ai https://claude.com https://*.claude.com claude: "
+        "http://127.0.0.1:* http://localhost:*",
+    ),
+}
+_MCP_EXPIRED = "This request expired. Go back to Claude and connect again."
+
+
+def _require_mcp() -> None:
+    if not mcp_server.enabled(settings):
+        raise HTTPException(status_code=404, detail="The Claude connector is off")
+
+
+@app.get(mcp_server.CONSENT_PATH)
+def mcp_authorize_page() -> HTMLResponse:
+    _require_mcp()
+    page = _with_drive_name((STATIC / "mcp-authorize.html").read_text(encoding="utf-8"))
+    return HTMLResponse(page, headers=_MCP_PAGE_HEADERS)
+
+
+@app.get("/api/mcp/request")
+def api_mcp_request(request: str = Query("", max_length=128)) -> dict[str, Any]:
+    """What the consent page shows. Knowing the request id is what allows reading it."""
+    _require_mcp()
+    params = mcp_auth.pending(request)
+    if params is None:
+        raise HTTPException(status_code=404, detail=_MCP_EXPIRED)
+    asked = params.scopes or mcp_auth.SCOPES
+    return {"host": params.redirect_uri.host, "can_change": mcp_auth.CHANGE in asked}
+
+
+@app.post("/api/mcp/authorize")
+def api_mcp_authorize(
+    request: Request,
+    request_id: str = Form("", alias="request", max_length=128),
+    access: str = Form("read"),
+    allow: str = Form(""),
+) -> RedirectResponse:
+    """Approve or deny, from a plain form POST (see api_cli_authorize)."""
+    _require_mcp()
+    origin = request.headers.get("origin")
+    if origin is None or not _origin_allowed(request, origin):
+        raise HTTPException(status_code=403, detail="Approve from the drive's own page")
+    user = _require_session_user(request)
+    if allow != "1":
+        target = mcp_auth.deny(request_id)
+    else:
+        email = str(user.get("email") or "") if user.get("via") in ("google", "email") else ""
+        target = mcp_auth.approve(
+            request_id, username=str(user["username"]), email=email, change=access == "change"
+        )
+    if target is None:
+        raise HTTPException(status_code=400, detail=_MCP_EXPIRED)
+    return RedirectResponse(target, status_code=303)
+
+
+for _mcp_path in mcp_server.PATHS:
+    app.add_route(_mcp_path, mcp_connector)
 
 
 @app.get("/mac/install.sh")

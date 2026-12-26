@@ -2,9 +2,9 @@
  * Admin Settings: drive name and addresses, sign-in methods, linked sign-ins.
  * NAS administrators only (the server checks too). Saved to /config/settings.json.
  */
-import * as api from "./api.js?v=20261220-v027";
-import { ApiError } from "./api.js?v=20261220-v027";
-import { el, icon } from "./dom.js?v=20261220-v027";
+import * as api from "./api.js?v=20261226-mcp";
+import { ApiError } from "./api.js?v=20261226-mcp";
+import { el, icon } from "./dom.js?v=20261226-mcp";
 
 const SECRET_KEYS = ["google_client_secret", "resend_api_key", "tunnel_token"];
 
@@ -124,6 +124,7 @@ function readValues(form) {
     if (value) values[key] = value;
     if (data.get(`clear:${key}`)) clear.push(key);
   }
+  values.mcp_enabled = data.get("mcp_enabled") ? "1" : "";
   return { ...values, clear };
 }
 
@@ -151,6 +152,17 @@ function buildForm(view, shares, openSetup) {
       openSetup
         ? el("button", { type: "button", class: "btn btn--modal", text: "Open the setup guide", onclick: openSetup })
         : null,
+    ]),
+    section("Claude connector", "Lets people use the drive from Claude on the web, desktop and phone. Each person signs in and chooses read only, or read and change.", [
+      el("div", { class: "settings-field" }, [
+        el("label", { class: "settings-check" }, [
+          el("input", { type: "checkbox", name: "mcp_enabled", value: "1", checked: v.mcp_enabled === "1" && eff.mcp_available, disabled: !eff.mcp_available }),
+          el("span", { text: "Allow connections from Claude" }),
+        ]),
+        el("span", { class: "settings-field__hint", text: eff.mcp_available
+          ? `In Claude, add a custom connector with this address: ${eff.mcp_url}`
+          : "Needs an https public address. Save one under General first." }),
+      ]),
     ]),
     section("Sign-in methods", "NAS username and password always works. Turn on more ways to sign in here, then link each email under People.", [
       el("h5", { class: "settings-sub", text: `Google ${methods.google ? "· on" : "· off"}` }),

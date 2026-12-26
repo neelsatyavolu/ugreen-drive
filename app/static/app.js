@@ -2,10 +2,10 @@
  * ugreen-drive — file browser front end.
  * Talks to the FastAPI backend in api.js and renders the Blackletter UI (DESIGN.md).
  */
-import { bindEmailSignIn } from "./email-sign-in.js?v=20261220-v027";
-import { lanBootPlan } from "./lan.js?v=20261220-v027";
-import * as api from "./api.js?v=20261220-v027";
-import { ApiError } from "./api.js?v=20261220-v027";
+import { bindEmailSignIn } from "./email-sign-in.js?v=20261226-mcp";
+import { lanBootPlan } from "./lan.js?v=20261226-mcp";
+import * as api from "./api.js?v=20261226-mcp";
+import { ApiError } from "./api.js?v=20261226-mcp";
 import {
   describeKind,
   displayName,
@@ -22,10 +22,10 @@ import {
   isUnderRecycle,
   pathParts,
   previewKind,
-} from "./format.js?v=20261220-v027";
-import { $, el, icon, show } from "./dom.js?v=20261220-v027";
-import { createRowRenderer } from "./rows.js?v=20261220-v027";
-import { openSettingsModal } from "./settings.js?v=20261220-v027";
+} from "./format.js?v=20261226-mcp";
+import { $, el, icon, show } from "./dom.js?v=20261226-mcp";
+import { createRowRenderer } from "./rows.js?v=20261226-mcp";
+import { openSettingsModal } from "./settings.js?v=20261226-mcp";
 import {
   setQuickScope,
   listFavorites,
@@ -34,7 +34,7 @@ import {
   listRecents,
   pushRecent,
   removePath,
-} from "./quick.js?v=20261220-v027";
+} from "./quick.js?v=20261226-mcp";
 
 const THEME_KEY = "ifd-theme";
 const VIEW_KEY = "ifd-view";
@@ -1268,7 +1268,7 @@ function showBrowser() {
 
 /** First-run setup (admins): its own module, loaded only when needed. */
 function openSetupScreen() {
-  import("./setup.js?v=20261220-v027")
+  import("./setup.js?v=20261226-mcp")
     .then(({ openSetup }) => openSetup({ toast, onDone: (name) => applyDriveName(name) }))
     .catch(() => toast("Couldn't open setup.", "error"));
 }
@@ -2505,7 +2505,7 @@ function openPreview(item) {
     downloadItems([item]);
     return;
   }
-  import("./viewer.js?v=20261220-v027").then(({ openPreview: openViewer }) => {
+  import("./viewer.js?v=20261226-mcp").then(({ openPreview: openViewer }) => {
     openViewer(item, {
       siblings: visibleItems().filter((entry) => previewKind(entry)),
       downloadUrl: api.downloadUrl,
@@ -3595,7 +3595,7 @@ function openTerminalSignInsModal() {
       list.replaceChildren(
         ...(sessions.length
           ? sessions.map(row)
-          : [el("li", { class: "cli-sessions__empty", text: "No Macs or terminals are signed in." })]),
+          : [el("li", { class: "cli-sessions__empty", text: "No apps are signed in." })]),
       );
     } catch (err) {
       list.replaceChildren(el("li", { class: "cli-sessions__empty", text: err.message || "Couldn't load sign-ins." }));
@@ -3623,10 +3623,10 @@ function openTerminalSignInsModal() {
       el("code", { class: "mono", text: "ugd help agents" }),
       document.createTextNode(" for how to work with this Drive."),
     ]),
-    el("h4", { class: "finder-sub", text: "Signed-in Macs and terminals" }),
+    el("h4", { class: "finder-sub", text: "Signed-in apps" }),
     el("p", {
       class: "modal__hint",
-      text: "Where you signed in with the Mac app or ugd login. They can use your files until you revoke them or they go 30 days unused.",
+      text: "Where you signed in with the Mac app, ugd login or Claude. They can use your files until you revoke them or they go 30 days unused.",
     }),
     list,
   ]);

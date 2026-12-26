@@ -1,6 +1,6 @@
 # Claude connector (MCP): design
 
-Status: waiting for approval.
+Status: approved 2026-12-26.
 
 ## Intent
 
@@ -62,7 +62,7 @@ The code lasts 60 seconds, works once, and is bound to PKCE S256, the client, th
 Stored as SHA-256 hashes in SQLite under `/config`, following `cli_tokens.py`.
 
 - Access token (`ugm_`): 1 hour, valid only on `/mcp`.
-- Refresh token (`ugr_`): replaced on every use. Reusing an old one ends the connection. Failures return `invalid_grant`.
+- Refresh token (`ugr_`): replaced on every use. Reusing an old one ends the connection, except in the first minute, when it is only refused (two chats can refresh at once). Failures return `invalid_grant`.
 - A connection ends after 30 days unused or 90 days in total, the same as app sign-ins.
 - Every request rechecks the NAS account (same uid) and, for Google or email sign-ins, that the email is still linked.
 - `/token` and `/register` are rate limited per IP. Unused registrations are deleted after a day.

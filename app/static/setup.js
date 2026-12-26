@@ -4,9 +4,9 @@
  * other people get in. Opens on its own until it is finished or skipped; Settings
  * can open it again. Everything is saved through /api/admin/settings.
  */
-import * as api from "./api.js?v=20261220-v027";
-import { ApiError } from "./api.js?v=20261220-v027";
-import { el, icon } from "./dom.js?v=20261220-v027";
+import * as api from "./api.js?v=20261226-mcp";
+import { ApiError } from "./api.js?v=20261226-mcp";
+import { el, icon } from "./dom.js?v=20261226-mcp";
 
 const STEPS = ["Name", "Away from home", "People", "Done"];
 const TUNNEL_WAIT_MS = 30000;

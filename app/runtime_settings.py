@@ -34,7 +34,9 @@ EDITABLE_FIELDS = (
     "resend_from_email",
     "tunnel_token",
     "setup_done",
+    "mcp_enabled",
 )
+_FLAG_FIELDS = frozenset({"setup_done", "mcp_enabled"})
 SECRET_FIELDS = frozenset({"google_client_secret", "resend_api_key", "tunnel_token"})
 _ORIGIN_FIELDS = frozenset({"public_base_url", "lan_origin"})
 _MAX_LEN = 300
@@ -185,8 +187,8 @@ def _clean_values(values: dict[str, Any]) -> dict[str, str]:
             value = clean_tunnel_token(value)
         elif len(value) > _MAX_LEN:
             raise SettingsError(f"{key} is too long")
-        if key == "setup_done" and value not in ("", "1"):
-            raise SettingsError("setup_done is either empty or 1")
+        if key in _FLAG_FIELDS and value not in ("", "1"):
+            raise SettingsError(f"{key} is either empty or 1")
         if key in _ORIGIN_FIELDS:
             value = _clean_origin(value)
         if key == "resend_from_email" and value and "@" not in value:
@@ -268,6 +270,8 @@ def admin_view(s: Settings | None = None) -> dict[str, Any]:
             "public_base_url": s.public_base_url,
             "lan_origin": s.lan_origin,
             "google_redirect_uri": s.public_base_url.rstrip("/") + "/auth/callback",
+            "mcp_url": s.public_base_url.rstrip("/") + "/mcp",
+            "mcp_available": mcp_available(s),
         },
         "methods": methods(s),
     }
@@ -281,3 +285,9 @@ def methods(s: Settings | None = None) -> dict[str, bool]:
         "google": bool(s.google_client_id and s.google_client_secret),
         "email": bool(s.resend_api_key and s.resend_from_email),
     }
+
+
+def mcp_available(s: Settings | None = None) -> bool:
+    """Claude only connects over HTTPS. Loopback HTTP is allowed for local testing."""
+    url = urlparse((s or get_settings()).public_base_url)
+    return url.scheme == "https" or (url.scheme == "http" and url.hostname in ("127.0.0.1", "localhost"))
