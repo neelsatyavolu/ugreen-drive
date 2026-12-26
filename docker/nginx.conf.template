@@ -151,6 +151,22 @@ server {
         add_header Pragma "no-cache" always;
     }
 
+    # Claude connector: tokens and file contents, never cached.
+    location ~ ^/(mcp|authorize|token|register|revoke|mcp/authorize|\.well-known/.*)$ {
+        proxy_pass http://ugd_app;
+        proxy_http_version 1.1;
+        proxy_set_header Host $http_host;
+        proxy_set_header X-Real-IP $client_ip;
+        proxy_set_header X-Forwarded-For $client_ip;
+        proxy_set_header X-Forwarded-Proto $fwd_proto;
+        proxy_set_header Connection "";
+        proxy_buffering off;
+        proxy_read_timeout 240s;
+        proxy_hide_header Cache-Control;
+        add_header Cache-Control "private, no-store, no-cache, must-revalidate" always;
+        add_header Pragma "no-cache" always;
+    }
+
     location / {
         proxy_pass http://ugd_app;
         proxy_http_version 1.1;

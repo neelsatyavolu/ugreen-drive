@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="robots" content="noindex, nofollow" />
+  <meta name="color-scheme" content="dark light" />
+  <title>Drive</title>
+  <link rel="icon" type="image/png" sizes="32x32" href="/assets/favicon-32.png?v=20261226-mcp" />
+  <link rel="apple-touch-icon" href="/assets/apple-touch-icon.png?v=20261226-mcp" />
+  <link rel="preload" href="/assets/fonts/lexend-latin.woff2" as="font" type="font/woff2" crossorigin />
+  <link rel="preload" href="/assets/fonts/geist-mono-latin.woff2" as="font" type="font/woff2" crossorigin />
+  <style>
+    html, body { margin: 0; background: #0f1011; color: #eaecef; color-scheme: dark; }
+    html.light, html.light body { background: #f4f5f6; color: #0f1011; color-scheme: light; }
+  </style>
+  <link rel="stylesheet" href="/assets/app.css?v=20261226-mcp" />
+  <script type="module" src="/assets/mcp-authorize.js?v=20261226-mcp"></script>
+</head>
+<body class="share-body">
+<div class="share">
+  <header class="share__bar">
+    <div class="wordmark">
+      <span class="wordmark__name" data-drive-name>Drive</span>
+    </div>
+  </header>
+  <main class="share__main">
+    <section class="share__card cli-auth" id="mcp-auth" aria-live="polite">
+      <p id="mcp-loading">Loading…</p>
+
+      <div id="mcp-signin" hidden>
+        <h1 class="cli-auth__title">Sign in to connect Claude</h1>
+        <p>Sign in to the drive in the tab this opens, then come back here. This page updates by itself.</p>
+        <div class="cli-auth__actions">
+          <a class="btn btn--primary" href="/" target="_blank" rel="noopener">Sign in</a>
+        </div>
+      </div>
+
+      <form id="mcp-consent" method="post" action="/api/mcp/authorize" hidden>
+        <h1 class="cli-auth__title">Connect Claude?</h1>
+        <p>Claude will use the drive as <strong id="mcp-user"></strong>. Access goes to <strong id="mcp-host"></strong>.</p>
+        <p id="mcp-local" class="cli-auth__note" hidden>That is an app on this computer. Only continue if you just started this from Claude Code.</p>
+        <fieldset class="mcp-access">
+          <legend>What can Claude do?</legend>
+          <label class="mcp-access__option">
+            <input type="radio" name="access" value="read" checked />
+            <span><strong>Read only</strong><span>Browse, search and read files in your shared folders.</span></span>
+          </label>
+          <label class="mcp-access__option" id="mcp-change">
+            <input type="radio" name="access" value="change" />
+            <span><strong>Read and change</strong><span>Also save text files, replace them, create folders, rename and move.</span></span>
+          </label>
+        </fieldset>
+        <p class="cli-auth__note">Files Claude opens are sent to Anthropic. Claude can't delete files, make share links or open personal folders. Only allow this if you just connected the drive from Claude.</p>
+        <input type="hidden" name="request" id="mcp-request" />
+        <div class="cli-auth__actions">
+          <button type="submit" class="btn btn--primary" name="allow" value="1">Allow</button>
+          <button type="submit" class="btn" name="allow" value="0">Deny</button>
+        </div>
+      </form>
+
+      <div id="mcp-error" hidden>
+        <h1 class="cli-auth__title">Can't connect Claude</h1>
+        <p id="mcp-error-text"></p>
+      </div>
+    </section>
+  </main>
+</div>
+</body>
+</html>

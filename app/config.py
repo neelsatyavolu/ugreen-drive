@@ -40,6 +40,9 @@ class Settings(BaseSettings):
     email_sign_in_db_path: str = "/config/email_sign_in.sqlite3"
     # Mac app / `ugd` sign-ins (hashed tokens).
     cli_tokens_db_path: str = "/config/cli_tokens.sqlite3"
+    # "1" when an admin turned on the Claude connector (app/mcp_server.py).
+    mcp_enabled: str = ""
+    mcp_db_path: str = "/config/mcp.sqlite3"
     config_dir: str = "/config"
 
     # Daily 04:00 purge of old `#recycle` entries (app/recycle_purge.py); admins set the days.

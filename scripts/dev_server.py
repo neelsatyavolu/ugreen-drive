@@ -25,6 +25,7 @@ os.environ.update(
     CONFIG_DIR=str(DATA / "config"),
     EMAIL_SIGN_IN_DB_PATH=str(DATA / "config" / "email.sqlite3"),
     CLI_TOKENS_DB_PATH=str(DATA / "config" / "cli_tokens.sqlite3"),
+    MCP_DB_PATH=str(DATA / "config" / "mcp.sqlite3"),
     DRIVE_ROOT=str(DATA / "volume1"),
     SHARES_VOLUME=str(DATA / "volume1"),
     SHARES_VOLUMES=str(DATA / "volume1"),

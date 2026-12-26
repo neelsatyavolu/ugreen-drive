@@ -17,6 +17,7 @@ It's a fork of [InFocus Drive](https://github.com/neelsatyavolu/infocus-drive), 
 - **Share links.** Expiring public links for a file or a whole folder.
 - **LAN fast path.** When your browser, the Mac app or `ugd` can reach the NAS directly, it switches to the LAN address and skips the tunnel. `ugd whoami` shows which route the CLI uses; `--route internet` turns it off.
 - **Mac app.** A menu-bar app keeps the drive mounted in Finder at home and away, signed in with your NAS account, with live upload progress, an optional hourly backup of Mac folders to the drive, and automatic updates. See [docs/MAC-APP.md](docs/MAC-APP.md).
+- **Claude connector.** Use your files from Claude on the web, desktop or phone, read only or with changes, as your own NAS account. Off until an admin turns it on.
 - **Settings in the browser.** Name, public address, sign-in methods and linked people are set from the web UI, not config files.
 
 ## Set it up
@@ -72,6 +73,20 @@ Open **Settings** (shown to NAS administrators).
 - **Google:** create an OAuth web client in Google Cloud (APIs & Services → Credentials). Use the redirect URI shown in Settings, which is `<public address>/auth/callback`. Paste the client ID and secret.
 - **Email codes:** add a [Resend](https://resend.com) API key and a sender on a verified domain.
 - **People:** link each email to a NAS account. Only linked emails can sign in this way. To add a person who has no NAS account, create one in UGOS → Control Panel → User first.
+
+### Use it from Claude (optional)
+
+Needs an `https` public address.
+
+1. In **Settings → Claude connector**, turn on **Allow connections from Claude**.
+2. In Claude, open the connector settings, add a custom connector and enter `https://<your drive>/mcp`.
+3. Sign in to the drive and choose **Read only** or **Read and change**.
+
+Claude works as your NAS account, in shared folders only. It can find and read text, PDFs with text, and images. With **Read and change** it can also save text files, create folders, rename and move. It can't delete, make share links, or open personal folders or the recycle bin. Files it opens are sent to Anthropic, and a file can contain text written to mislead an AI, so prefer read only for folders other people can write to.
+
+Revoke a connection under **Mac app & CLI → Signed-in apps**. A connection also ends after 30 days unused, and after 90 days in any case.
+
+If Claude can't reach the drive, look at **Security → Events** in Cloudflare for blocked requests to `/mcp`, `/token`, `/register` or `/.well-known/`, and allow [Anthropic's addresses](https://platform.claude.com/docs/en/api/ip-addresses) there.
 
 ### Updating
 

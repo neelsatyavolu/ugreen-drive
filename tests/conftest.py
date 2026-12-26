@@ -17,6 +17,7 @@ TEST_ENV = {
     "CONFIG_DIR": _CONFIG_DIR,
     "EMAIL_SIGN_IN_DB_PATH": str(Path(_CONFIG_DIR) / "email_sign_in.sqlite3"),
     "CLI_TOKENS_DB_PATH": str(Path(_CONFIG_DIR) / "cli_tokens.sqlite3"),
+    "MCP_DB_PATH": str(Path(_CONFIG_DIR) / "mcp.sqlite3"),
 }
 for _key, _value in TEST_ENV.items():
     os.environ.setdefault(_key, _value)
