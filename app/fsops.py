@@ -15,8 +15,9 @@ import threading
 import time
 import unicodedata
 from collections import deque
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
-from contextvars import ContextVar
+from contextvars import ContextVar, copy_context
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Iterator
@@ -1429,17 +1430,29 @@ def upload_fingerprint(rel: str, size: int, uid: int, gid: int) -> str | None:
         return digest.hexdigest()
 
 
+# Files read at once: a hard drive serves many small reads over twice as fast
+# when it can order them. Shared by all requests; each reader holds up to 8 MiB.
+_fingerprint_readers = ThreadPoolExecutor(16, thread_name_prefix="fingerprint")
+
+
 def upload_fingerprints(files: list[tuple[str, int]], uid: int, gid: int) -> list[str | None]:
     """upload_fingerprint for many files, in order. One that changes while it's read has none."""
-    found: list[str | None] = []
-    for rel, size in files:
+
+    def one(file: tuple[str, int]) -> str | None:
         try:
-            found.append(upload_fingerprint(rel, size, uid, gid))
+            return upload_fingerprint(*file, uid, gid)
         except FSError as e:
             if e.status != 409:
                 raise
-            found.append(None)
-    return found
+            return None
+
+    # Each reader needs its own copy of the context: the share root is in it.
+    readers = [_fingerprint_readers.submit(copy_context().run, one, file) for file in files]
+    try:
+        return [reader.result() for reader in readers]
+    finally:
+        for reader in readers:
+            reader.cancel()  # after an error, don't read the rest
 
 
 def open_for_download(rel: str, uid: int, gid: int) -> AuthorizedFile:

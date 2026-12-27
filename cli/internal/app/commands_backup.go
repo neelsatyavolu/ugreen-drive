@@ -36,6 +36,8 @@ const (
 	// bigger): the Drive reads them all before it answers.
 	backupCompareFiles = 200
 	backupCompareBytes = 256 << 20
+	// Bigger uploads aren't fingerprinted afterwards: Stop would have to wait.
+	backupFingerprintMax = 256 << 20
 )
 
 // A run can make thousands of Drive requests, and now and then one fails for
@@ -193,7 +195,8 @@ func planBackup(in backupInput) backupPlan {
 			continue
 		}
 		if same && have && !e.IsDir && e.Size == f.Size && (st.RemoteMtimeNS == 0 || e.MtimeNS == st.RemoteMtimeNS) {
-			plan.keep[f.Rel] = transfer.BackupFile{Size: f.Size, ModTime: f.ModTime, RemoteMtimeNS: e.MtimeNS, Owned: st.Owned}
+			plan.keep[f.Rel] = transfer.BackupFile{Size: f.Size, ModTime: f.ModTime, RemoteMtimeNS: e.MtimeNS, Owned: st.Owned,
+				Fingerprint: st.KnownFingerprint(e.MtimeNS)}
 			plan.unchanged++
 			continue
 		}
@@ -336,6 +339,7 @@ func cmdBackup(ctx context.Context, r *runner, args []string) error {
 	r.phase("folders")
 	ready, mkdirFailed := ensureBackupDirs(ctx, client, plan.jobs, in.index, r.folderProgress())
 	r.phase("uploading")
+	sending := time.Now()
 	batch := r.runUploads(ctx, client, ready)
 	batch.Failed = append(append(batch.Failed, mkdirFailed...), unreadFiles...)
 
@@ -369,10 +373,11 @@ func cmdBackup(ctx context.Context, r *runner, args []string) error {
 	// Uploaded files are now owned; a failed or unattempted one keeps its old
 	// record, so a later local delete still finds it, but no longer matches the
 	// local file, so the next quick run tries it again.
+	sent := sentFingerprints(ctx, plan.jobs, batch.entries, sending)
 	for _, job := range plan.jobs {
 		if entry, ok := batch.entries[job.file.Remote]; ok {
 			plan.keep[job.file.Rel] = transfer.BackupFile{Size: job.file.Size, ModTime: job.file.ModTime,
-				RemoteMtimeNS: entry.MtimeNS, Owned: true}
+				RemoteMtimeNS: entry.MtimeNS, Owned: true, Fingerprint: sent[job.file.Remote]}
 		} else if prev, known := state.Files[job.file.Rel]; known {
 			prev.ModTime = 0
 			plan.keep[job.file.Rel] = prev
@@ -584,7 +589,7 @@ func compareBackup(ctx context.Context, client *api.Client, plan *backupPlan, st
 	if progress != nil && total > 0 {
 		defer reportEvery(250*time.Millisecond, func() { progress(int(done.Load()), total) })()
 	}
-	record := func(job uploadJob, same bool, localErr error) {
+	record := func(job uploadJob, remote string, same bool, localErr error) {
 		mu.Lock()
 		defer mu.Unlock()
 		switch {
@@ -597,20 +602,35 @@ func compareBackup(ctx context.Context, client *api.Client, plan *backupPlan, st
 			// Identical content doesn't make it ours: ownership only carries over.
 			prev := state.Files[job.file.Rel]
 			plan.keep[job.file.Rel] = transfer.BackupFile{Size: job.file.Size, ModTime: job.file.ModTime,
-				RemoteMtimeNS: *job.expect, Owned: prev.Owned && prev.RemoteMtimeNS == *job.expect}
+				RemoteMtimeNS: *job.expect, Owned: prev.Owned && prev.RemoteMtimeNS == *job.expect, Fingerprint: remote}
 			plan.unchanged++
 		default:
 			plan.jobs = append(plan.jobs, job)
 		}
 	}
+	var known, unknown []uploadJob
+	for _, job := range plan.compare {
+		if state.Files[job.file.Rel].KnownFingerprint(*job.expect) != "" {
+			known = append(known, job)
+		} else {
+			unknown = append(unknown, job)
+		}
+	}
+	saved := func(_ context.Context, _ *api.Client, batch []uploadJob) ([]string, error) {
+		prints := make([]string, len(batch))
+		for i, job := range batch {
+			prints[i] = state.Files[job.file.Rel].KnownFingerprint(*job.expect)
+		}
+		return prints, nil
+	}
 	sem := make(chan struct{}, backupCompareWorkers)
-	for _, batch := range compareBatches(plan.compare) {
+	compare := func(batch []uploadJob, fingerprints func(context.Context, *api.Client, []uploadJob) ([]string, error)) {
 		wg.Add(1)
-		go func(batch []uploadJob) {
+		go func() {
 			defer wg.Done()
 			sem <- struct{}{}
 			defer func() { <-sem }()
-			remote, err := remoteFingerprints(ctx, client, batch)
+			remote, err := fingerprints(ctx, client, batch)
 			if err != nil {
 				mu.Lock()
 				defer mu.Unlock()
@@ -625,10 +645,16 @@ func compareBackup(ctx context.Context, client *api.Client, plan *backupPlan, st
 					return
 				}
 				same, localErr := matchesFingerprint(job.file, remote[i])
-				record(job, same, localErr)
+				record(job, remote[i], same, localErr)
 				done.Add(1)
 			}
-		}(batch)
+		}()
+	}
+	for _, batch := range compareBatches(known) {
+		compare(batch, saved)
+	}
+	for _, batch := range compareBatches(unknown) {
+		compare(batch, remoteFingerprints)
 	}
 	wg.Wait()
 	plan.compare = nil
@@ -684,6 +710,48 @@ func matchesFingerprint(f transfer.File, remote string) (bool, error) {
 	}
 	local, err := transfer.Fingerprint(f.Local)
 	return err == nil && local == remote, err
+}
+
+// changeTimeSlack: a file's recorded change time can be this much too early.
+// Linux stamps files from a clock that lags by milliseconds, and some disk
+// formats round down to whole seconds. A var so tests can shorten it.
+var changeTimeSlack = 2 * time.Second
+
+// sentFingerprints fingerprints the uploaded files, by Drive path. One touched
+// in any way since sending began is left out: what was sent may be another
+// version, even with the same size and date.
+func sentFingerprints(ctx context.Context, jobs []uploadJob, uploaded map[string]api.Entry, sending time.Time) map[string]string {
+	sent := map[string]string{}
+	var (
+		mu sync.Mutex
+		wg sync.WaitGroup
+	)
+	sem := make(chan struct{}, backupCompareWorkers)
+	for _, job := range jobs {
+		if _, ok := uploaded[job.file.Remote]; !ok || job.file.Size > backupFingerprintMax {
+			continue
+		}
+		wg.Add(1)
+		sem <- struct{}{}
+		go func(f transfer.File) {
+			defer func() { <-sem; wg.Done() }()
+			if ctx.Err() != nil { // stopped: save what's known now
+				return
+			}
+			print, err := transfer.Fingerprint(f.Local)
+			if err != nil {
+				return
+			}
+			if changed, ok := changeTime(f.Local); !ok || !changed.Before(sending.Add(-changeTimeSlack)) {
+				return
+			}
+			mu.Lock()
+			defer mu.Unlock()
+			sent[f.Remote] = print
+		}(job.file)
+	}
+	wg.Wait()
+	return sent
 }
 
 // lacksRecycleBin: the share root has no #recycle folder, so a delete would be permanent.
