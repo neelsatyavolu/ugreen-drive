@@ -21,7 +21,7 @@ Host network is needed so the app can reach the UGOS API on `127.0.0.1:9999`, an
 | `/data/volumeN` | `/volumeN` | The shared folders. |
 | `/data/home` | `/home` (rslave) | UGOS personal folders, including encrypted ones after unlock. |
 | `/etc/passwd`, `/etc/group` | same, read-only | uid/gid and group lookups for `seteuid`. |
-| `/host-etc` | `/etc`, read-only | Fresh reads of `passwd`/`group` (file binds go stale after UGOS rewrites them) and `samba/smbshare.conf`, the shared-folder list. |
+| `/host-etc` | `/etc`, read-only | Fresh reads of `passwd`/`group` (file binds go stale after UGOS rewrites them), which decide whether an account still exists, and `samba/smbshare.conf`, the shared-folder list. |
 | `/config` | `./config` next to the compose file | `settings.json`, `session_secret`, the email-code database. |
 
 ## Sign-in
@@ -43,6 +43,8 @@ The session secret comes from `SESSION_SECRET` if it is at least 32 characters, 
 ## Files
 
 `app/fsops.py` resolves every path under the active shared folder (no `..`, no symlinks out of the share) and runs each operation inside `as_user(uid, gid)`, which switches effective ids and supplementary groups. `app/shares.py` builds the list of shared folders from `smbshare.conf` (falling back to the volume directories), filtered by Samba `valid users` and a real directory listing as the user.
+
+Where `smbshare.conf` marks a shared folder read-only for a user (its write list, or `writeable = no`), the routes that change files refuse with a 403 (`shares.write_refused`). Everything else is up to the disk permissions of that user.
 
 Uploads of 8 MiB or more use `upload/init` → parallel `upload/chunk` (up to 32 MiB each) → `upload/complete`, staged in `/tmp` and renamed into place. The browser keeps the upload id to resume after a dropped connection.
 

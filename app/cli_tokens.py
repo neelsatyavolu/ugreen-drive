@@ -1,7 +1,7 @@
 """Mac app and `ugd` CLI sign-ins: PKCE auth codes and revocable bearer tokens.
 
 Only SHA-256 hashes of codes and tokens are stored. uid/gid are read from
-/etc/passwd on every lookup and the uid must match the one the token was
+the NAS's live passwd on every lookup and the uid must match the one the token was
 issued to, so a removed (or removed and re-created) NAS user loses access.
 """
 from __future__ import annotations
@@ -20,6 +20,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Iterator
 
+import users
 from config import get_settings
 from fsops import as_root
 
@@ -62,12 +63,9 @@ def clean_device(raw: str | None) -> str:
     return text or "Unnamed device"
 
 
-def _nas_account(username: str, uid: int | None = None) -> pwd.struct_passwd | None:
-    try:
-        pw = pwd.getpwnam(username)
-    except KeyError:
-        return None
-    if pw.pw_uid < 1000 or (uid is not None and pw.pw_uid != uid):
+def _nas_account(username: str, uid: int | None = None) -> pwd.struct_passwd | users._Pw | None:
+    pw = users._pwd_user(username)
+    if pw is None or pw.pw_uid < 1000 or (uid is not None and pw.pw_uid != uid):
         return None
     return pw
 

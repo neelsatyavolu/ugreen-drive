@@ -8,6 +8,7 @@ bulk byte endpoints.
 
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from fastapi import HTTPException
@@ -38,6 +39,7 @@ def client(tmp_path, monkeypatch, session):
         return session["user"]
 
     monkeypatch.setattr(main, "_require_session_user", session_user)
+    monkeypatch.setattr(main, "_pwd_user", lambda name: SimpleNamespace(pw_name=name, pw_uid=USER["uid"], pw_gid=100))
     share_root = tmp_path / "share"
     share_root.mkdir()
     monkeypatch.setattr(main, "share_path", lambda share: share_root)

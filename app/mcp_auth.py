@@ -33,7 +33,6 @@ from starlette.concurrency import run_in_threadpool
 import cli_tokens
 from config import get_settings
 from fsops import as_root
-import users
 from users import resolve_nas_user
 
 READ = "drive:read"
@@ -126,18 +125,9 @@ def allowed_redirect(uri: str) -> bool:
     )
 
 
-def _account(username: str, uid: int) -> Any:
-    """The NAS account, if it still has this uid. The live host file decides when there is one:
-    the container's own /etc/passwd goes stale once UGOS rewrites it (see users._HOST_PASSWD)."""
-    rows = users._iter_passwd_file(users._HOST_PASSWD)
-    if not rows:
-        return cli_tokens._nas_account(username, uid)
-    return next((pw for pw in rows if pw.pw_name == username and pw.pw_uid == uid and uid >= 1000), None)
-
-
 def _account_ok(row: Any) -> bool:
     """The NAS user still exists with the same uid, and a linked email is still theirs."""
-    if _account(row["username"], row["uid"]) is None:
+    if cli_tokens._nas_account(row["username"], row["uid"]) is None:
         return False
     if not row["email"]:
         return True
@@ -183,7 +173,7 @@ def _take_request(conn: sqlite3.Connection, request_id: str) -> tuple[str, Autho
 
 def approve(request_id: str, *, username: str, uid: int, email: str, change: bool) -> str | None:
     """Close the request with a one-time code. Returns where to send the browser."""
-    if _account(username, uid) is None:  # the session may outlive its NAS account
+    if cli_tokens._nas_account(username, uid) is None:  # the session may outlive its NAS account
         return None
     code = secrets.token_urlsafe(32)
     with _database() as conn:
@@ -404,7 +394,7 @@ class Provider(OAuthAuthorizationServerProvider[AuthorizationCode, RefreshToken,
                     return None
                 if now - link["last_used_at"] >= TOUCH_INTERVAL_S:
                     conn.execute("UPDATE connections SET last_used_at = ? WHERE id = ?", (now, link["id"]))
-            account = _account(link["username"], link["uid"])
+            account = cli_tokens._nas_account(link["username"], link["uid"])
             if account is None:
                 return None
             return AccessToken(

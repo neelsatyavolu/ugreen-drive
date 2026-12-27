@@ -323,3 +323,46 @@ def test_admin_share_list_asks_ugos_once(nas, monkeypatch):
     assert calls == [["nasadmin", "alice"]]
     assert listed["~nasadmin"]["can_read"] is True
     assert listed["~alice"]["locked"] is True and listed["~alice"]["can_read"] is False
+
+
+def _set_conf(nas, monkeypatch, extra):
+    conf = nas["drive_dir"].parent.parent / "smbshare.conf"
+    head = "[Photos]\npath = /volume2/Photos\n"
+    conf.write_text(CONF.split(head)[0] + head + (extra or "valid users = @users\n") + "writeable = yes\n")
+    shares._samba_cache.update({"mtime": None, "shares": {}, "home_template": None})
+
+
+@pytest.mark.parametrize(
+    ("extra", "username", "refused"),
+    [
+        ("", "alice", False),
+        ("write list = nasadmin\n", "alice", True),
+        ("write list = nasadmin\n", "nasadmin", False),
+        ("write list = nasadmin @users\n", "alice", False),
+        ("write list = @editors\n", "alice", True),
+        ("write list = nasadmin, alice\n", "nasadmin", False),
+        ("write list = nasadmin,@users\n", "alice", False),
+        ('write list = "@some team",alice\n', "alice", False),
+        ("valid users = nasadmin\nwrite list = @users\n", "alice", True),
+    ],
+)
+def test_write_list_decides_who_may_change_a_share(nas, monkeypatch, extra, username, refused):
+    _set_conf(nas, monkeypatch, extra)
+    assert shares.write_refused("Photos", username, 1001) is refused
+
+
+def test_read_only_share_refuses_everyone_not_on_its_write_list(nas, monkeypatch):
+    conf = nas["drive_dir"].parent.parent / "smbshare.conf"
+    conf.write_text("[Photos]\npath = /volume2/Photos\nwriteable = no\n")
+    shares._samba_cache.update({"mtime": None, "shares": {}, "home_template": None})
+    assert shares.write_refused("Photos", "alice", 1002) is True
+
+
+def test_folders_without_a_samba_list_are_left_to_disk_permissions(nas):
+    """A read-only top folder may still hold folders this user can write to."""
+    nas["photos"].chmod(0o555)
+    try:
+        assert shares.write_refused("Photos", "alice", 1002) is False
+    finally:
+        nas["photos"].chmod(0o755)
+    assert shares.write_refused("~alice", "alice", 1002) is False

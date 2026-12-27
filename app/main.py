@@ -96,6 +96,7 @@ from shares import (
     personal_owner,
     share_path,
     user_group_names,
+    write_refused,
 )
 from ugos_api import nas_otp_login, nas_password_login
 from users import _pwd_user, linux_user_email, list_nas_usernames, resolve_nas_user
@@ -347,7 +348,15 @@ def _require_session_user(request: Request) -> dict[str, Any]:
         # The admin unlinked (or relinked) this email: end the session now.
         request.session.clear()
         raise HTTPException(status_code=401, detail="Not authenticated")
+    if not _account_still_exists(user):
+        raise HTTPException(status_code=401, detail="Not authenticated")
     return user
+
+
+def _account_still_exists(user: dict[str, Any]) -> bool:
+    """False once the NAS user is deleted, or created again with another uid."""
+    pw = _pwd_user(str(user.get("username") or ""))
+    return pw is not None and pw.pw_uid == int(user["uid"])
 
 
 def _link_still_valid(user: dict[str, Any]) -> bool:
@@ -366,7 +375,8 @@ def _require_user(request: Request) -> dict[str, Any]:
         return _require_session_user(request)
     if token.startswith(transfer_tokens.PREFIX):
         user = transfer_tokens.verify(settings.session_secret, token)
-        if user is None or request.url.path not in transfer_tokens.BULK_PATHS:
+        if (user is None or request.url.path not in transfer_tokens.BULK_PATHS
+                or not _account_still_exists(user)):
             raise HTTPException(status_code=401, detail="Transfer sign-in expired")
         return user
     if token.startswith(LAN_TOKEN_PREFIX):
@@ -398,6 +408,13 @@ def _regular_uid(user: dict[str, Any]) -> bool:
         return False
 
 
+READ_ONLY_SHARE = "You can only read this shared folder"
+
+
+def _named_share(request: Request) -> str | None:
+    return request.query_params.get("share") or request.headers.get("X-Drive-Share")
+
+
 def _active_share(request: Request, user: dict[str, Any]) -> str:
     """Resolve share from query / header / session; pin to session.
 
@@ -407,8 +424,7 @@ def _active_share(request: Request, user: dict[str, Any]) -> str:
     """
     via_app = "cli_token_id" in user or bool(user.get("transfer_token"))
     requested = (
-        request.query_params.get("share")
-        or request.headers.get("X-Drive-Share")
+        _named_share(request)
         or (None if via_app else request.session.get("share"))
     )
     try:
@@ -423,6 +439,22 @@ def _active_share(request: Request, user: dict[str, Any]) -> str:
     if not via_app:
         # App requests carry the share per call; never mint a cookie for them.
         request.session["share"] = share
+    return share
+
+
+def _check_can_change(share: str, user: dict[str, Any]) -> None:
+    if write_refused(share, str(user.get("username") or ""), int(user["gid"])):
+        raise HTTPException(status_code=403, detail=READ_ONLY_SHARE)
+
+
+def _writable_share(request: Request, user: dict[str, Any]) -> str:
+    """The active share, for a request that changes files in it."""
+    share = _active_share(request, user)
+    named = (_named_share(request) or "").strip()
+    if named and named != share:
+        # _active_share falls back to another share; a change must not land there.
+        raise HTTPException(status_code=404, detail="That shared folder isn't available to you right now")
+    _check_can_change(share, user)
     return share
 
 
@@ -1202,7 +1234,7 @@ def api_usage(request: Request) -> dict[str, Any]:
 @app.post("/api/mkdir")
 def api_mkdir(request: Request, path: str = Form(""), name: str = Form(...)) -> dict[str, Any]:
     user = _require_user(request)
-    share = _active_share(request, user)
+    share = _writable_share(request, user)
     try:
         with use_share_root(share_path(share)):
             return mkdir(path, name, user["uid"], user["gid"])
@@ -1213,7 +1245,7 @@ def api_mkdir(request: Request, path: str = Form(""), name: str = Form(...)) -> 
 @app.post("/api/rename")
 def api_rename(request: Request, path: str = Form(...), new_name: str = Form(...)) -> dict[str, Any]:
     user = _require_user(request)
-    share = _active_share(request, user)
+    share = _writable_share(request, user)
     try:
         with use_share_root(share_path(share)):
             return rename(path, new_name, user["uid"], user["gid"])
@@ -1224,7 +1256,7 @@ def api_rename(request: Request, path: str = Form(...), new_name: str = Form(...
 @app.post("/api/move")
 def api_move(request: Request, path: str = Form(...), dest: str = Form(...)) -> dict[str, Any]:
     user = _require_user(request)
-    share = _active_share(request, user)
+    share = _writable_share(request, user)
     try:
         with use_share_root(share_path(share)):
             return move_item(path, dest, user["uid"], user["gid"])
@@ -1236,7 +1268,7 @@ def api_move(request: Request, path: str = Form(...), dest: str = Form(...)) -> 
 def api_delete(request: Request, path: str = Form(...)) -> dict[str, Any]:
     """Soft-delete into `#recycle` when present (Samba/UGOS style); permanent inside recycle."""
     user = _require_user(request)
-    share = _active_share(request, user)
+    share = _writable_share(request, user)
     try:
         with use_share_root(share_path(share)):
             return delete(path, user["uid"], user["gid"])
@@ -1254,7 +1286,7 @@ def api_empty_recycle(request: Request) -> dict[str, Any]:
             status_code=403,
             detail="Only NAS admins can empty the Recycle bin for everyone",
         )
-    share = _active_share(request, user)
+    share = _writable_share(request, user)
     try:
         with use_share_root(share_path(share)):
             return empty_recycle(user["uid"], user["gid"])
@@ -1298,7 +1330,7 @@ async def api_upload(
     from anyio import to_thread
 
     user = _require_user(request)
-    share = _active_share(request, user)
+    share = _writable_share(request, user)
     share_root = share_path(share)
     max_bytes = MAX_UPLOAD_BYTES
     # Prefer declared multipart size when present so a truncated stream never
@@ -1394,7 +1426,7 @@ def api_upload_init(
 ) -> dict[str, Any]:
     """Start a chunked upload session. Client then PUTs pieces in parallel."""
     user = _require_user(request)
-    share = _active_share(request, user)
+    share = _writable_share(request, user)
     try:
         # Folder uploads pass nested paths (webkitRelativePath) that may not
         # exist yet — mirror write_upload_stream and mkdir -p the parents.
@@ -1528,6 +1560,7 @@ def api_upload_complete(
         if meta.get("share") and meta["share"] != share:
             # Prefer the share recorded at init (client header should match).
             share = str(meta["share"])
+        _check_can_change(share, user)
         with use_share_root(share_path(share)):
             return complete_session(
                 upload_id,

@@ -65,7 +65,8 @@ def test_session_with_system_uid_is_rejected(uid):
     assert exc.value.status_code == 401
 
 
-def test_session_with_regular_uid_is_accepted():
+def test_session_with_regular_uid_is_accepted(monkeypatch):
+    monkeypatch.setattr(main, "_pwd_user", lambda name: SimpleNamespace(pw_name=name, pw_uid=1001, pw_gid=100))
     user = {"username": "alice", "uid": 1001, "gid": 100}
     assert main._require_user(_fake_request(user)) == user
 
