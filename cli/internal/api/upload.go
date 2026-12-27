@@ -1,7 +1,9 @@
 package api
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -148,6 +150,36 @@ func (c *Client) Fingerprint(ctx context.Context, p string, size int64) (string,
 		return "", nil
 	}
 	return *out.Fingerprint, nil
+}
+
+// FileSize names a file on the Drive and the size it should have.
+type FileSize struct {
+	Path string `json:"path"`
+	Size int64  `json:"size"`
+}
+
+// Fingerprints is Fingerprint for up to 1000 files, in order. An older Drive
+// answers 404 or 405.
+func (c *Client) Fingerprints(ctx context.Context, files []FileSize) ([]string, error) {
+	body, err := json.Marshal(map[string]any{"files": files})
+	if err != nil {
+		return nil, err
+	}
+	req, err := c.newRequest(ctx, http.MethodPost, "/api/upload/fingerprints", nil, bytes.NewReader(body))
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	var out struct {
+		Fingerprints []string `json:"fingerprints"` // null decodes as ""
+	}
+	if err := c.doJSON(req, &out); err != nil {
+		return nil, err
+	}
+	if len(out.Fingerprints) != len(files) {
+		return nil, fmt.Errorf("the Drive answered for %d of %d files", len(out.Fingerprints), len(files))
+	}
+	return out.Fingerprints, nil
 }
 
 // definite reports whether err means retrying the same session is pointless

@@ -7,6 +7,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / 'app'))
 import fsops
+from test_cli_api import bearer, client, login, web_user  # noqa: E402,F401
 
 
 def fingerprint(data):
@@ -64,3 +65,27 @@ def test_fingerprint_api_checks_auth_share_and_size(tmp_path, monkeypatch):
         raise HTTPException(401)
     monkeypatch.setattr(main, '_require_user', deny)
     assert client.post('/api/upload/fingerprint', data={'path': 'file', 'size': 3}).status_code == 401
+
+
+def test_batch_endpoint_answers_in_order(client, web_user):  # noqa: F811
+    (client.share_root / "a.txt").write_bytes(b"aa")
+    headers = bearer(login(client)["token"])
+    web_user["user"] = None
+    files = [{"path": "a.txt", "size": 2}, {"path": "gone.txt", "size": 2}, {"path": "a.txt", "size": 3}]
+    res = client.post("/api/upload/fingerprints", json={"files": files}, headers=headers)
+    single = client.post("/api/upload/fingerprint", data=files[0], headers=headers).json()["fingerprint"]
+    assert single and res.json() == {"fingerprints": [single, None, None]}
+    assert client.post("/api/upload/fingerprints", json={"files": files}).status_code == 401
+    escape = {"files": [{"path": "../x", "size": 1}]}
+    assert client.post("/api/upload/fingerprints", json=escape, headers=headers).status_code == 400
+    assert client.post("/api/upload/fingerprints", json={"files": files * 400}, headers=headers).status_code == 422
+
+
+def test_batch_skips_a_file_that_changes_while_read(monkeypatch):
+    def one(rel, *args):
+        if rel == "busy":
+            raise fsops.FSError("File changed while checking. Try the upload again.", 409)
+        return "f-" + rel
+
+    monkeypatch.setattr(fsops, "upload_fingerprint", one)
+    assert fsops.upload_fingerprints([("a", 1), ("busy", 1), ("b", 1)], 0, 0) == ["f-a", None, "f-b"]

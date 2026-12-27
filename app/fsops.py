@@ -550,12 +550,13 @@ _DIR_SIZE_CACHE: dict[str, tuple[float, int, bool]] = {}
 _DIR_SIZE_CACHE_TTL = 180.0  # complete results
 _DIR_SIZE_CACHE_TTL_PARTIAL = 45.0  # incomplete walks refresh sooner
 _DIR_SIZE_CACHE_MAX = 2500
-_DIR_SIZE_MAX_ENTRIES = 100_000
-_DIR_SIZE_DEFAULT_BUDGET_S = 8.0
+_DIR_SIZE_DEFAULT_BUDGET_S = 3.0
+_DIR_SIZE_FULL_BUDGET_S = 85.0  # one huge folder; Cloudflare gives up after 100 s
+_dir_size_full_lock = threading.Lock()  # one full count at a time; the next may find it cached
 
 
-def _dir_size_cache_key(path: Path) -> str:
-    return f"{drive_root()}|{path}"
+def _dir_size_cache_key(path: Path, uid: int) -> str:
+    return f"{uid}|{drive_root()}|{path}"  # people can see different parts of a folder
 
 
 def _dir_size_cache_get(key: str) -> tuple[int, bool] | None:
@@ -569,8 +570,9 @@ def _dir_size_cache_get(key: str) -> tuple[int, bool] | None:
     return int(size), bool(incomplete)
 
 
-def _dir_size_cache_set(key: str, size: int, incomplete: bool) -> None:
-    ttl = _DIR_SIZE_CACHE_TTL_PARTIAL if incomplete else _DIR_SIZE_CACHE_TTL
+def _dir_size_cache_set(key: str, size: int, incomplete: bool, took_s: float = 0.0) -> None:
+    # A count that took a minute isn't worth repeating every three.
+    ttl = _DIR_SIZE_CACHE_TTL_PARTIAL if incomplete else max(_DIR_SIZE_CACHE_TTL, 30 * took_s)
     _DIR_SIZE_CACHE[key] = (time.monotonic() + ttl, int(size), bool(incomplete))
     if len(_DIR_SIZE_CACHE) > _DIR_SIZE_CACHE_MAX:
         # Drop oldest ~half by expiry (cheap prune).
@@ -579,43 +581,29 @@ def _dir_size_cache_set(key: str, size: int, incomplete: bool) -> None:
             _DIR_SIZE_CACHE.pop(drop_key, None)
 
 
-def _walk_dir_size(path: Path, *, deadline: float, max_entries: int = _DIR_SIZE_MAX_ENTRIES) -> tuple[int, bool]:
-    """Sum file sizes under path. Returns (bytes, incomplete)."""
+def _tree_size(start: str, root: Path, uid: int, gid: int, deadline: float) -> tuple[int, bool]:
+    """Sum file sizes under start. Returns (bytes, incomplete). Takes the credential lock in turns."""
     total = 0
-    scanned = 0
-    incomplete = False
-    stack: list[Path] = [path]
+    failed = False
+    stack = [start]
     while stack:
-        if time.monotonic() > deadline or scanned >= max_entries:
-            incomplete = True
-            break
-        current = stack.pop()
-        try:
-            with os.scandir(current) as it:
-                for entry in it:
-                    if time.monotonic() > deadline or scanned >= max_entries:
-                        incomplete = True
-                        break
-                    name = entry.name
-                    if _is_hidden_entry(name):
-                        continue
-                    scanned += 1
-                    try:
-                        # Never follow symlinks (loops + counting foreign trees).
-                        if entry.is_symlink():
-                            continue
-                        if entry.is_dir(follow_symlinks=False):
-                            stack.append(Path(entry.path))
-                        elif entry.is_file(follow_symlinks=False):
-                            try:
-                                total += entry.stat(follow_symlinks=False).st_size
-                            except OSError:
-                                continue
-                    except OSError:
-                        continue
-        except OSError:
-            continue
-    return total, incomplete
+        if time.monotonic() >= deadline:
+            return total, True
+        with as_user(uid, gid):
+            turn_ends = time.monotonic() + _TREE_HOLD_S
+            while stack:
+                current = stack.pop()
+                try:
+                    dirs, files = _scan_tree_folder(current, root)
+                except OSError as e:
+                    # Not theirs to see, or gone since: not part of the size.
+                    failed |= e.errno not in (errno.EACCES, errno.EPERM, errno.ENOENT, errno.ENOTDIR, errno.ELOOP)
+                    continue
+                total += sum(size for _, size, _ in files)
+                stack += [f"{current}/{name}" if current else name for name in dirs]
+                if time.monotonic() >= turn_ends:
+                    break
+    return total, failed
 
 
 def folder_sizes(
@@ -625,12 +613,14 @@ def folder_sizes(
     *,
     time_budget_s: float = 20.0,
     per_dir_budget_s: float = _DIR_SIZE_DEFAULT_BUDGET_S,
+    full: bool = False,
 ) -> dict[str, Any]:
     """
     Recursive size for each relative folder path.
 
     Uses a process-local TTL cache. Walks are time-capped; incomplete results
-    are still returned (caller may show "~1.2 GB").
+    are still returned (at least that much). ``full`` gives folders a quick
+    count couldn't finish much longer; ask for one at a time.
     """
     # Dedupe while preserving order; cap request size.
     seen: set[str] = set()
@@ -644,36 +634,39 @@ def folder_sizes(
         if len(paths) >= 60:
             break
 
+    if full:
+        time_budget_s = per_dir_budget_s = _DIR_SIZE_FULL_BUDGET_S
     overall_deadline = time.monotonic() + max(1.0, float(time_budget_s))
-    per_cap = max(0.5, float(per_dir_budget_s))
     out: dict[str, dict[str, Any]] = {}
+    root = drive_root()
 
-    with as_user(uid, gid):
+    if full and not _dir_size_full_lock.acquire(timeout=time_budget_s):
+        return {"sizes": out}
+    try:
         for rel in paths:
             remaining = overall_deadline - time.monotonic()
             if remaining <= 0.05:
                 break
             try:
                 path = resolve_rel(rel)
-            except FSError:
-                continue
-            try:
-                if not path.exists() or not path.is_dir():
-                    continue
-            except OSError:
+                with as_user(uid, gid):
+                    if not path.is_dir():
+                        continue
+            except (FSError, OSError):
                 continue
 
-            key = _dir_size_cache_key(path)
+            key = _dir_size_cache_key(path, uid)
             cached = _dir_size_cache_get(key)
-            if cached is not None:
-                size, incomplete = cached
-                out[rel] = {"size": size, "incomplete": incomplete}
-                continue
-
-            dir_deadline = time.monotonic() + min(per_cap, remaining)
-            size, incomplete = _walk_dir_size(path, deadline=dir_deadline)
-            _dir_size_cache_set(key, size, incomplete)
-            out[rel] = {"size": size, "incomplete": incomplete}
+            if cached is None or (full and cached[1]):
+                started = time.monotonic()
+                start = path.relative_to(root).as_posix()
+                cached = _tree_size("" if start == "." else start, root, uid, gid,
+                                    started + min(float(per_dir_budget_s), remaining))
+                _dir_size_cache_set(key, *cached, took_s=time.monotonic() - started)
+            out[rel] = {"size": cached[0], "incomplete": cached[1]}
+    finally:
+        if full:
+            _dir_size_full_lock.release()
 
     return {"sizes": out}
 
@@ -1434,6 +1427,19 @@ def upload_fingerprint(rel: str, size: int, uid: int, gid: int) -> str | None:
         if (before.st_size, before.st_mtime_ns, before.st_ctime_ns) != (after.st_size, after.st_mtime_ns, after.st_ctime_ns):
             raise FSError("File changed while checking. Try the upload again.", 409)
         return digest.hexdigest()
+
+
+def upload_fingerprints(files: list[tuple[str, int]], uid: int, gid: int) -> list[str | None]:
+    """upload_fingerprint for many files, in order. One that changes while it's read has none."""
+    found: list[str | None] = []
+    for rel, size in files:
+        try:
+            found.append(upload_fingerprint(rel, size, uid, gid))
+        except FSError as e:
+            if e.status != 409:
+                raise
+            found.append(None)
+    return found
 
 
 def open_for_download(rel: str, uid: int, gid: int) -> AuthorizedFile:

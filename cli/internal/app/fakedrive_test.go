@@ -50,6 +50,8 @@ type fakeDrive struct {
 	cutTree    int            // next N /api/tree answers end before the last line
 	treeError  bool           // /api/tree ends with a folder it couldn't read
 	fpCalls    int            // /api/upload/fingerprint requests
+	fpBatches  int            // /api/upload/fingerprints requests
+	noBatch    bool           // an older Drive: no /api/upload/fingerprints
 	onRange    func()         // runs after each ranged download (tests swap files mid-read)
 	failDelete bool           // /api/delete answers 403
 	speedUp    int64          // bytes received by /api/speedtest/upload
@@ -346,6 +348,26 @@ func (d *fakeDrive) serve(w http.ResponseWriter, r *http.Request) {
 		}
 		sort.Ints(received)
 		writeJSON(w, 200, map[string]any{"upload_id": q.Get("upload_id"), "received": received})
+	case "/api/upload/fingerprints":
+		if d.noBatch {
+			fail(w, 405, "Method Not Allowed")
+			return
+		}
+		d.fpBatches++
+		var body struct {
+			Files []struct {
+				Path string
+				Size int
+			}
+		}
+		json.NewDecoder(r.Body).Decode(&body)
+		out := make([]any, len(body.Files))
+		for i, want := range body.Files {
+			if f, ok := d.files[want.Path]; ok && !f.isDir && len(f.data) == want.Size {
+				out[i] = fingerprintBytes(f.data)
+			}
+		}
+		writeJSON(w, 200, map[string]any{"fingerprints": out})
 	case "/api/upload/fingerprint":
 		d.fpCalls++
 		f, ok := d.files[r.FormValue("path")]

@@ -161,7 +161,8 @@ func reportEvery(interval time.Duration, report func()) (stop func()) {
 	return func() { close(quit); <-finished }
 }
 
-// folderProgress reports folder creation to the Mac app (with --progress).
+// folderProgress reports a count (folders created, files compared) to the Mac
+// app (with --progress).
 func (r *runner) folderProgress() func(done, total int) {
 	if !r.progressEvents {
 		return nil

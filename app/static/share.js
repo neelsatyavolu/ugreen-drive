@@ -1,10 +1,10 @@
 /**
  * Public shared file / folder page. No Drive chrome, no session.
  */
-import { el, icon } from "./dom.js?v=20261226-mcp";
-import { describeKind, displayName, formatSize, previewKind } from "./format.js?v=20261226-mcp";
-import { enhanceMarkdownPreview, isMarkdown } from "./markdown.js?v=20261226-mcp";
-import { createMediaPlayer } from "./player.js?v=20261226-mcp";
+import { el, icon } from "./dom.js?v=20261226-sizes";
+import { describeKind, displayName, formatSize, previewKind } from "./format.js?v=20261226-sizes";
+import { enhanceMarkdownPreview, isMarkdown } from "./markdown.js?v=20261226-sizes";
+import { createMediaPlayer } from "./player.js?v=20261226-sizes";
 
 const THEME_KEY = "ifd-theme";
 const TEXT_LIMIT_BYTES = 1_500_000;

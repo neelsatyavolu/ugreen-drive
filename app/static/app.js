@@ -2,10 +2,10 @@
  * ugreen-drive — file browser front end.
  * Talks to the FastAPI backend in api.js and renders the Blackletter UI (DESIGN.md).
  */
-import { bindEmailSignIn } from "./email-sign-in.js?v=20261226-mcp";
-import { lanBootPlan } from "./lan.js?v=20261226-mcp";
-import * as api from "./api.js?v=20261226-mcp";
-import { ApiError } from "./api.js?v=20261226-mcp";
+import { bindEmailSignIn } from "./email-sign-in.js?v=20261226-sizes";
+import { lanBootPlan } from "./lan.js?v=20261226-sizes";
+import * as api from "./api.js?v=20261226-sizes";
+import { ApiError } from "./api.js?v=20261226-sizes";
 import {
   describeKind,
   displayName,
@@ -22,10 +22,10 @@ import {
   isUnderRecycle,
   pathParts,
   previewKind,
-} from "./format.js?v=20261226-mcp";
-import { $, el, icon, show } from "./dom.js?v=20261226-mcp";
-import { createRowRenderer } from "./rows.js?v=20261226-mcp";
-import { openSettingsModal } from "./settings.js?v=20261226-mcp";
+} from "./format.js?v=20261226-sizes";
+import { $, el, icon, show } from "./dom.js?v=20261226-sizes";
+import { createRowRenderer } from "./rows.js?v=20261226-sizes";
+import { openSettingsModal } from "./settings.js?v=20261226-sizes";
 import {
   setQuickScope,
   listFavorites,
@@ -34,7 +34,7 @@ import {
   listRecents,
   pushRecent,
   removePath,
-} from "./quick.js?v=20261226-mcp";
+} from "./quick.js?v=20261226-sizes";
 
 const THEME_KEY = "ifd-theme";
 const VIEW_KEY = "ifd-view";
@@ -916,7 +916,7 @@ function itemSizeLabel(item) {
   if (!item.is_dir) return formatSize(item.size);
   if (!item._sizeLoaded) return "…";
   const text = formatSize(item.size ?? 0);
-  return item.size_incomplete ? `~${text}` : text;
+  return item.size_incomplete ? `${text}+` : text;
 }
 
 /**
@@ -927,7 +927,7 @@ async function hydrateFolderSizes(requestId) {
   const applySizes = (sizes) => {
     let changed = false;
     for (const item of state.items) {
-      if (!item.is_dir || item._sizeLoaded) continue;
+      if (!item.is_dir || (item._sizeLoaded && !item.size_incomplete)) continue;
       const hit = sizes[item.path];
       if (!hit) continue;
       item.size = Number(hit.size) || 0;
@@ -941,11 +941,13 @@ async function hydrateFolderSizes(requestId) {
   const pendingPaths = () =>
     (state.items || []).filter((item) => item.is_dir && !item._sizeLoaded).map((item) => item.path);
 
-  // Up to two passes: first fills cache-warm paths; second finishes any that
-  // the server skipped when the shared time budget ran out.
-  for (let pass = 0; pass < 2; pass += 1) {
+  // Ask again for any the server skipped when a request's shared time budget
+  // ran out, as long as each pass gets somewhere.
+  let before = Infinity;
+  for (;;) {
     const paths = pendingPaths();
-    if (!paths.length) return;
+    if (!paths.length || paths.length >= before) break;
+    before = paths.length;
     if (requestId !== loadRequestId) return;
 
     // Chunk so one huge listing doesn't create a giant query string / walk.
@@ -964,6 +966,18 @@ async function hydrateFolderSizes(requestId) {
       applySizes(data?.sizes || {});
     }
   }
+
+  // Folders too big for the quick count: count each to the end.
+  for (const item of (state.items || []).filter((it) => it.is_dir && it.size_incomplete)) {
+    if (requestId !== loadRequestId) return;
+    try {
+      const data = await api.folderSizes([item.path], { full: true });
+      if (requestId !== loadRequestId) return;
+      applySizes(data?.sizes || {});
+    } catch {
+      // Keep the "at least" size.
+    }
+  }
 }
 
 function patchFolderSizeDom() {
@@ -973,7 +987,7 @@ function patchFolderSizeDom() {
     const rowSize = listRows.nodeFor(item.path)?.querySelector(".row__size");
     if (rowSize) {
       rowSize.textContent = label;
-      if (item.size_incomplete) rowSize.title = "Approximate — folder is large or still scanning";
+      if (item.size_incomplete) rowSize.title = "At least this much. The folder is very big, so the count is still running or ran out of time.";
       else rowSize.removeAttribute("title");
     }
     const tileMeta = gridTiles.nodeFor(item.path)?.querySelector(".tile__meta");
@@ -1268,7 +1282,7 @@ function showBrowser() {
 
 /** First-run setup (admins): its own module, loaded only when needed. */
 function openSetupScreen() {
-  import("./setup.js?v=20261226-mcp")
+  import("./setup.js?v=20261226-sizes")
     .then(({ openSetup }) => openSetup({ toast, onDone: (name) => applyDriveName(name) }))
     .catch(() => toast("Couldn't open setup.", "error"));
 }
@@ -2133,7 +2147,7 @@ function buildListRow(item, index) {
     el("span", {
       class: "row__size",
       text: itemSizeLabel(item),
-      title: item.is_dir && item.size_incomplete ? "Approximate — folder is large or still scanning" : null,
+      title: item.is_dir && item.size_incomplete ? "At least this much. The folder is very big, so the count is still running or ran out of time." : null,
     }),
   );
   row.append(el("span", { class: "row__mod", text: formatModified(item.mtime), title: formatExact(item.mtime) }));
@@ -2505,7 +2519,7 @@ function openPreview(item) {
     downloadItems([item]);
     return;
   }
-  import("./viewer.js?v=20261226-mcp").then(({ openPreview: openViewer }) => {
+  import("./viewer.js?v=20261226-sizes").then(({ openPreview: openViewer }) => {
     openViewer(item, {
       siblings: visibleItems().filter((entry) => previewKind(entry)),
       downloadUrl: api.downloadUrl,

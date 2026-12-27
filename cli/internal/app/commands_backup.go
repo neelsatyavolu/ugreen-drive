@@ -14,6 +14,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/neelsatyavolu/ugreen-drive/cli/internal/api"
@@ -31,6 +32,10 @@ import (
 const (
 	backupListWorkers    = 8
 	backupCompareWorkers = 4
+	// Files fingerprinted in one request, and their total size (one file may be
+	// bigger): the Drive reads them all before it answers.
+	backupCompareFiles = 200
+	backupCompareBytes = 256 << 20
 )
 
 // A run can make thousands of Drive requests, and now and then one fails for
@@ -323,7 +328,7 @@ func cmdBackup(ctx context.Context, r *runner, args []string) error {
 		return err
 	}
 	plan := planBackup(in)
-	unreadFiles, err := compareBackup(ctx, client, &plan, state)
+	unreadFiles, err := compareBackup(ctx, client, &plan, state, r.folderProgress())
 	if err != nil {
 		return err
 	}
@@ -564,7 +569,8 @@ func listDirs(ctx context.Context, client *api.Client, dirs []string) (map[strin
 // with the same size): identical ones are kept, the rest become uploads. A
 // local file it can't read fails on its own (keeping its old record); a Drive
 // error stops the run.
-func compareBackup(ctx context.Context, client *api.Client, plan *backupPlan, state transfer.BackupState) ([]failedUpload, error) {
+func compareBackup(ctx context.Context, client *api.Client, plan *backupPlan, state transfer.BackupState,
+	progress func(done, total int)) ([]failedUpload, error) {
 	ctx, stop := context.WithCancel(ctx) // after a final error the rest don't wait out retries
 	defer stop()
 	var unread []failedUpload
@@ -572,55 +578,112 @@ func compareBackup(ctx context.Context, client *api.Client, plan *backupPlan, st
 		mu       sync.Mutex
 		wg       sync.WaitGroup
 		firstErr error
+		done     atomic.Int64
 	)
+	total := len(plan.compare)
+	if progress != nil && total > 0 {
+		defer reportEvery(250*time.Millisecond, func() { progress(int(done.Load()), total) })()
+	}
+	record := func(job uploadJob, same bool, localErr error) {
+		mu.Lock()
+		defer mu.Unlock()
+		switch {
+		case localErr != nil:
+			unread = append(unread, failedUpload{job.file.Remote, localErr.Error()})
+			if prev, known := state.Files[job.file.Rel]; known {
+				plan.keep[job.file.Rel] = prev
+			}
+		case same:
+			// Identical content doesn't make it ours: ownership only carries over.
+			prev := state.Files[job.file.Rel]
+			plan.keep[job.file.Rel] = transfer.BackupFile{Size: job.file.Size, ModTime: job.file.ModTime,
+				RemoteMtimeNS: *job.expect, Owned: prev.Owned && prev.RemoteMtimeNS == *job.expect}
+			plan.unchanged++
+		default:
+			plan.jobs = append(plan.jobs, job)
+		}
+	}
 	sem := make(chan struct{}, backupCompareWorkers)
-	for _, job := range plan.compare {
+	for _, batch := range compareBatches(plan.compare) {
 		wg.Add(1)
-		go func(job uploadJob) {
+		go func(batch []uploadJob) {
 			defer wg.Done()
 			sem <- struct{}{}
-			same, localErr, err := compareOne(ctx, client, job.file)
-			<-sem
-			mu.Lock()
-			defer mu.Unlock()
-			switch {
-			case localErr != nil:
-				unread = append(unread, failedUpload{job.file.Remote, localErr.Error()})
-				if prev, known := state.Files[job.file.Rel]; known {
-					plan.keep[job.file.Rel] = prev
-				}
-			case err != nil:
+			defer func() { <-sem }()
+			remote, err := remoteFingerprints(ctx, client, batch)
+			if err != nil {
+				mu.Lock()
+				defer mu.Unlock()
 				if firstErr == nil {
 					firstErr = err
 					stop()
 				}
-			case same:
-				// Identical content doesn't make it ours: ownership only carries over.
-				prev := state.Files[job.file.Rel]
-				plan.keep[job.file.Rel] = transfer.BackupFile{Size: job.file.Size, ModTime: job.file.ModTime,
-					RemoteMtimeNS: *job.expect, Owned: prev.Owned && prev.RemoteMtimeNS == *job.expect}
-				plan.unchanged++
-			default:
-				plan.jobs = append(plan.jobs, job)
+				return
 			}
-		}(job)
+			for i, job := range batch {
+				if ctx.Err() != nil {
+					return
+				}
+				same, localErr := matchesFingerprint(job.file, remote[i])
+				record(job, same, localErr)
+				done.Add(1)
+			}
+		}(batch)
 	}
 	wg.Wait()
 	plan.compare = nil
+	if firstErr == nil {
+		firstErr = ctx.Err() // stopped between files: the plan is incomplete
+	}
 	return unread, firstErr
 }
 
-// compareOne: same content on both sides? localErr = this Mac's file couldn't be read.
-func compareOne(ctx context.Context, client *api.Client, f transfer.File) (same bool, localErr, err error) {
-	remoteFP, err := withRetry(ctx, func() (string, error) { return client.Fingerprint(ctx, f.Remote, f.Size) })
-	if err != nil || remoteFP == "" {
-		return false, nil, err
+// compareBatches splits jobs into requests (see backupCompareFiles).
+func compareBatches(jobs []uploadJob) [][]uploadJob {
+	var batches [][]uploadJob
+	start, size := 0, int64(0)
+	for i, job := range jobs {
+		if i > start && (i-start == backupCompareFiles || size+job.file.Size > backupCompareBytes) {
+			batches = append(batches, jobs[start:i])
+			start, size = i, 0
+		}
+		size += job.file.Size
 	}
-	localFP, localErr := transfer.Fingerprint(f.Local)
-	if localErr != nil {
-		return false, localErr, nil
+	if start < len(jobs) {
+		batches = append(batches, jobs[start:])
 	}
-	return localFP == remoteFP, nil, nil
+	return batches
+}
+
+// remoteFingerprints asks for a batch in one request, or file by file on a
+// Drive too old for that. "" = no such file with that size.
+func remoteFingerprints(ctx context.Context, client *api.Client, batch []uploadJob) ([]string, error) {
+	files := make([]api.FileSize, len(batch))
+	for i, job := range batch {
+		files[i] = api.FileSize{Path: job.file.Remote, Size: job.file.Size}
+	}
+	found, err := withRetry(ctx, func() ([]string, error) { return client.Fingerprints(ctx, files) })
+	var apiErr *api.Error
+	if !errors.As(err, &apiErr) || (apiErr.Status != http.StatusNotFound && apiErr.Status != http.StatusMethodNotAllowed) {
+		return found, err
+	}
+	found = make([]string, len(files))
+	for i, f := range files {
+		if found[i], err = withRetry(ctx, func() (string, error) { return client.Fingerprint(ctx, f.Path, f.Size) }); err != nil {
+			return nil, err
+		}
+	}
+	return found, nil
+}
+
+// matchesFingerprint: this computer's file has the Drive copy's fingerprint. An
+// error means the local file couldn't be read.
+func matchesFingerprint(f transfer.File, remote string) (bool, error) {
+	if remote == "" {
+		return false, nil
+	}
+	local, err := transfer.Fingerprint(f.Local)
+	return err == nil && local == remote, err
 }
 
 // lacksRecycleBin: the share root has no #recycle folder, so a delete would be permanent.

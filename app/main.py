@@ -25,6 +25,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Redirect
 from fastapi.staticfiles import StaticFiles
 from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
 from anyio import CapacityLimiter
+from pydantic import BaseModel, Field
 from starlette.middleware.sessions import SessionMiddleware
 from starlette.requests import ClientDisconnect
 
@@ -87,6 +88,7 @@ from fsops import (
     stream_tree,
     use_share_root,
     upload_fingerprint,
+    upload_fingerprints,
     write_upload_stream,
 )
 import link_preview
@@ -1189,16 +1191,40 @@ def api_upload_fingerprint(request: Request, path: str = Form(...), size: int = 
         raise _fs_http(e) from e
 
 
+class FingerprintFile(BaseModel):
+    path: str
+    size: int = Field(ge=0)
+
+
+class FingerprintBatch(BaseModel):
+    files: list[FingerprintFile] = Field(max_length=1000)
+
+
+@app.post("/api/upload/fingerprints")
+def api_upload_fingerprints(request: Request, batch: FingerprintBatch) -> dict[str, Any]:
+    """Many files at once: a backup can have to compare thousands of small ones."""
+    user = _require_user(request)
+    share = _active_share(request, user)
+    try:
+        with use_share_root(share_path(share)):
+            files = [(f.path, f.size) for f in batch.files]
+            return {"fingerprints": upload_fingerprints(files, user["uid"], user["gid"])}
+    except FSError as e:
+        raise _fs_http(e) from e
+
+
 @app.get("/api/folder-sizes")
 def api_folder_sizes(
     request: Request,
     path: list[str] = Query(default=[]),
+    full: bool = False,
 ) -> dict[str, Any]:
     """
     Recursive content size for one or more folders (du-like).
 
     Used by the UI after listing so the file list stays fast; results are
-    TTL-cached server-side. Incomplete walks set incomplete=true (UI shows ~).
+    TTL-cached server-side. A folder too big for the quick count comes back with
+    incomplete=true; full=1 then counts it to the end (up to 85 s).
     """
     user = _require_user(request)
     share = _active_share(request, user)
@@ -1206,7 +1232,7 @@ def api_folder_sizes(
         return {"sizes": {}, "share": share}
     try:
         with use_share_root(share_path(share)):
-            data = folder_sizes(path, user["uid"], user["gid"])
+            data = folder_sizes(path, user["uid"], user["gid"], full=full)
         data["share"] = share
         return data
     except FSError as e:

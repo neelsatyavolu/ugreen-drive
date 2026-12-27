@@ -288,7 +288,7 @@ func TestBackupKeepsItsStateWhenTheDriveMoves(t *testing.T) {
 	os.Remove(filepath.Join(root, "a.txt"))
 	h.drive.fpCalls = 0
 	moved := h.backup(t, now.Add(time.Hour), root, state)
-	if !moved.Verified || moved.Unchanged != 1 || moved.Uploaded != 0 || moved.PendingDelete != 1 || h.drive.fpCalls != 0 {
+	if !moved.Verified || moved.Unchanged != 1 || moved.Uploaded != 0 || moved.PendingDelete != 1 || h.drive.fpCalls+h.drive.fpBatches != 0 {
 		t.Fatalf("after the move %+v, %d fingerprints", moved, h.drive.fpCalls)
 	}
 	h.drive.listCalls = 0
