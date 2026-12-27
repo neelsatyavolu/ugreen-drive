@@ -550,3 +550,16 @@ def test_links_do_not_follow_a_new_public_address(client, monkeypatch):
     url = link(client, tokens["access_token"], "get_download_link", path="notes.txt")["url"]
     monkeypatch.setattr(main.settings, "public_base_url", "https://new.example.com")
     assert client.get(url).status_code == 404
+
+
+def test_upload_lands_on_the_exact_name_the_link_was_made_for(client, tmp_path):
+    share = tmp_path / "share"
+    (share / "sub").mkdir()
+    (share / "sub" / " report.txt").write_text("spaced")
+    (share / "sub" / "report.txt").write_text("unrelated")
+    (share / "alias").symlink_to(share / "sub" / " report.txt")
+    _, tokens = connect(client)
+    url = link(client, tokens["access_token"], "get_upload_link", path="alias", overwrite=True)["url"]
+    assert client.put(url, content=b"new").status_code == 201
+    assert (share / "sub" / "report.txt").read_text() == "unrelated"
+    assert (share / "sub" / " report.txt").read_text() == "new"

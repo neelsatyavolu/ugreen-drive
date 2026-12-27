@@ -112,8 +112,8 @@ def save_upload(token: str, resource: str, chunks: Iterator[bytes], size: int | 
             _unmoved(link["path"])
 
     with mcp_tools.open_share(link["share"], user, change=True):
-        parent, name = mcp_tools.split_path(link["path"])
-        mcp_tools.upload_target(_unmoved(link["path"]), user, link["overwrite"])
+        # Already a real path: split_path would trim spaces that belong to the name.
+        parent, _, name = mcp_tools.upload_target(_unmoved(link["path"]), user, link["overwrite"]).rpartition("/")
         return mcp_tools.brief(write_upload_stream(
             parent, name, still_allowed(), user["uid"], user["gid"], max_bytes=UPLOAD_MAX_BYTES,
             expected_bytes=size, expect_mtime_ns=None if link["overwrite"] else -1,
