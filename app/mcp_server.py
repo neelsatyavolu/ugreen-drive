@@ -18,6 +18,7 @@ from starlette.responses import JSONResponse
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 import mcp_auth
+import mcp_files
 import mcp_tools
 import runtime_settings
 from config import Settings
@@ -58,6 +59,7 @@ def build(public_url: str) -> Starlette:
         log_level=None,
     )
     mcp_tools.register(server)
+    mcp_files.register(server)
     return server.streamable_http_app(
         stateless_http=True,
         json_response=True,

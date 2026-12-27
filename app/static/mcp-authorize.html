@@ -44,14 +44,14 @@
           <legend>What can Claude do?</legend>
           <label class="mcp-access__option">
             <input type="radio" name="access" value="read" checked />
-            <span><strong>Read only</strong><span>Browse, search and read files in your shared folders.</span></span>
+            <span><strong>Read only</strong><span>Browse, search, read and download files in your shared folders.</span></span>
           </label>
           <label class="mcp-access__option" id="mcp-change">
             <input type="radio" name="access" value="change" />
-            <span><strong>Read and change</strong><span>Also save text files, replace them, create folders, rename and move.</span></span>
+            <span><strong>Read and change</strong><span>Also upload and replace files, create folders, rename and move.</span></span>
           </label>
         </fieldset>
-        <p class="cli-auth__note">Files Claude opens are sent to Anthropic. Claude can't delete files, make share links or open personal folders. Only allow this if you just connected the drive from Claude.</p>
+        <p class="cli-auth__note">Files Claude opens are sent to Anthropic. To move whole files, Claude gets links that work without signing in for up to 10 minutes. It can't delete files, make lasting share links or open personal folders. Only allow this if you just connected the drive from Claude.</p>
         <input type="hidden" name="request" id="mcp-request" />
         <div class="cli-auth__actions">
           <button type="submit" class="btn btn--primary" name="allow" value="1">Allow</button>

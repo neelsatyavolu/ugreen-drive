@@ -24,7 +24,9 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
+from anyio import CapacityLimiter
 from starlette.middleware.sessions import SessionMiddleware
+from starlette.requests import ClientDisconnect
 
 from chunk_upload import (
     CHUNK_SIZE_DEFAULT,
@@ -37,6 +39,7 @@ from chunk_upload import (
 )
 import cli_tokens
 import mcp_auth
+import mcp_files
 import mcp_server
 from config import get_settings, require_strong_session_secret
 import personal_folders
@@ -2406,6 +2409,65 @@ def api_mcp_authorize(
     if target is None:
         raise HTTPException(status_code=400, detail=_MCP_EXPIRED)
     return RedirectResponse(target, status_code=303)
+
+
+class _HideFileLinks(logging.Filter):
+    """Keep live file links out of the container log."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        return mcp_files.ROUTE not in record.getMessage()
+
+
+logging.getLogger("uvicorn.access").addFilter(_HideFileLinks())
+
+
+def _mcp_resource() -> str:
+    return settings.public_base_url.rstrip("/") + "/mcp"
+
+
+# Each upload holds a worker thread while bytes arrive; keep the rest for everyone else.
+_mcp_uploads = CapacityLimiter(4)
+_MCP_UPLOAD_STALL_S = 60
+
+
+@app.get(mcp_files.ROUTE + "{token}")
+def api_mcp_download(token: str) -> FileResponse:
+    _require_mcp()
+    try:
+        return _user_file_response(mcp_files.open_download(token, _mcp_resource()), inline=False)
+    except FSError as e:
+        raise _fs_http(e) from None
+
+
+@app.put(mcp_files.ROUTE + "{token}", status_code=201)
+async def api_mcp_upload(request: Request, token: str) -> dict[str, Any]:
+    """The raw request body becomes the file the link was made for."""
+    from anyio import fail_after, from_thread, to_thread
+
+    _require_mcp()
+    length = request.headers.get("content-length") or ""
+    stream = request.stream()
+
+    async def next_piece() -> bytes | None:
+        with fail_after(_MCP_UPLOAD_STALL_S):
+            return await anext(stream, None)
+
+    def pieces() -> Any:
+        while (piece := from_thread.run(next_piece)) is not None:
+            yield piece
+        _require_mcp()  # turned off while the bytes arrived
+
+    try:
+        return await to_thread.run_sync(
+            lambda: mcp_files.save_upload(token, _mcp_resource(), pieces(), int(length) if length.isdigit() else None),
+            limiter=_mcp_uploads,
+        )
+    except TimeoutError:
+        raise HTTPException(status_code=408, detail="The upload stalled. Ask for a new link.") from None
+    except ClientDisconnect:
+        raise HTTPException(status_code=400, detail="The upload was cut off") from None
+    except FSError as e:
+        raise _fs_http(e) from None
 
 
 for _mcp_path in mcp_server.PATHS:

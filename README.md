@@ -82,9 +82,11 @@ Needs an `https` public address.
 2. In Claude, open the connector settings, add a custom connector and enter `https://<your drive>/mcp`.
 3. Sign in to the drive and choose **Read only** or **Read and change**.
 
-Claude works as your NAS account, in shared folders only. It can find and read text, PDFs with text, and images. With **Read and change** it can also save text files, create folders, rename and move. It can't delete, make share links, or open personal folders or the recycle bin. Files it opens are sent to Anthropic, and a file can contain text written to mislead an AI, so prefer read only for folders other people can write to.
+Claude works as your NAS account, in shared folders only. It can find and read text, PDFs with text, and images. It can also download any file. With **Read and change** it can upload and replace files (up to 100 MB each), create folders, rename and move. It can't delete, make public share links, or open personal folders or the recycle bin. Files it opens are sent to Anthropic, and a file can contain text written to mislead an AI, so prefer read only for folders other people can write to.
 
 Revoke a connection under **Mac app & CLI → Signed-in apps**. A connection also ends after 30 days unused, and after 90 days in any case.
+
+Files move through links that work for 10 minutes, or once for an upload. Claude's sandbox can use them only if your Claude settings let it reach your drive: under **Settings → Capabilities**, look for network access and allow the drive's domain. Without that, Claude gives you the download link, or the folder's page to add the file yourself.
 
 If Claude can't reach the drive, look at **Security → Events** in Cloudflare for blocked requests to `/mcp`, `/token`, `/register` or `/.well-known/`, and allow [Anthropic's addresses](https://platform.claude.com/docs/en/api/ip-addresses) there.
 
