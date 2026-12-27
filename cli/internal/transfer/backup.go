@@ -21,6 +21,18 @@ type BackupFile struct {
 	// Owned: this backup uploaded the Drive copy (rather than finding an
 	// identical file already there). Only owned files are ever removed.
 	Owned bool `json:"owned"`
+	// Fingerprint of the Drive copy as of RemoteMtimeNS, when known: a file that
+	// only got a new date is then compared without the Drive reading its copy.
+	Fingerprint string `json:"fingerprint,omitempty"`
+}
+
+// KnownFingerprint is the fingerprint of the Drive copy that now has this mtime
+// ("" if unknown, or the copy changed since).
+func (f BackupFile) KnownFingerprint(remoteMtimeNS int64) string {
+	if f.RemoteMtimeNS == 0 || f.RemoteMtimeNS != remoteMtimeNS {
+		return ""
+	}
+	return f.Fingerprint
 }
 
 // BackupState is a backup's memory between runs, keyed by path relative to the
