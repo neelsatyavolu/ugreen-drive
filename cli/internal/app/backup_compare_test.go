@@ -110,6 +110,7 @@ func TestBackupComparesFromItsOwnRecord(t *testing.T) {
 	if _, ok := changeTime(root); !ok {
 		t.Skip("no change time here: uploads aren't fingerprinted")
 	}
+	setChangeTimeSlack(t, 0) // nothing touches the files while they're sent
 	state := filepath.Join(t.TempDir(), "state.json")
 	now := time.Unix(1_800_000_000, 0)
 	h.backup(t, now, root, state)
@@ -148,6 +149,12 @@ func TestBackupAsksAgainWhenTheDriveCopyChanged(t *testing.T) {
 	}
 }
 
+func setChangeTimeSlack(t *testing.T, d time.Duration) {
+	old := changeTimeSlack
+	changeTimeSlack = d
+	t.Cleanup(func() { changeTimeSlack = old })
+}
+
 func TestSentFingerprintsSkipsAFileTouchedWhileSending(t *testing.T) {
 	root := localTree(t, map[string]string{"a": "a", "b": "b", "huge": ""})
 	if err := os.Truncate(filepath.Join(root, "huge"), backupFingerprintMax+1); err != nil {
@@ -164,7 +171,8 @@ func TestSentFingerprintsSkipsAFileTouchedWhileSending(t *testing.T) {
 			Size: info.Size(), ModTime: info.ModTime().UnixNano()}})
 		uploaded[name] = api.Entry{}
 	}
-	time.Sleep(20 * time.Millisecond)
+	setChangeTimeSlack(t, 50*time.Millisecond)
+	time.Sleep(100 * time.Millisecond)
 	sending := time.Now()
 	// Other content, but the same size and date as when it was scanned.
 	touch(t, filepath.Join(root, "b"), "B", time.Unix(0, jobs[1].file.ModTime))

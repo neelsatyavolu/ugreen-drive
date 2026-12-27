@@ -712,6 +712,11 @@ func matchesFingerprint(f transfer.File, remote string) (bool, error) {
 	return err == nil && local == remote, err
 }
 
+// changeTimeSlack: a file's recorded change time can be this much too early.
+// Linux stamps files from a clock that lags by milliseconds, and some disk
+// formats round down to whole seconds. A var so tests can shorten it.
+var changeTimeSlack = 2 * time.Second
+
 // sentFingerprints fingerprints the uploaded files, by Drive path. One touched
 // in any way since sending began is left out: what was sent may be another
 // version, even with the same size and date.
@@ -737,7 +742,7 @@ func sentFingerprints(ctx context.Context, jobs []uploadJob, uploaded map[string
 			if err != nil {
 				return
 			}
-			if changed, ok := changeTime(f.Local); !ok || !changed.Before(sending) {
+			if changed, ok := changeTime(f.Local); !ok || !changed.Before(sending.Add(-changeTimeSlack)) {
 				return
 			}
 			mu.Lock()
