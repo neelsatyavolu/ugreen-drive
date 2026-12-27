@@ -8,7 +8,7 @@
 |---|---|---|
 | nginx | `0.0.0.0:$WEB_PORT` (8790) | The only network port. Streams uploads and downloads without buffering, gzips JSON, caches `/assets/`. No access log (query strings carry tokens). |
 | uvicorn main app | `/run/ugreen-drive/app.sock` | Everything: pages, API, sign-in, background jobs. |
-| uvicorn upload workers | `/run/ugreen-drive/upload-{0,1,2}.sock` | Only chunk bodies (`/api/upload/chunk`, `/api/speedtest/upload`). One Python process tops out near one CPU core; nginx spreads chunks over these with the main app as fallback. |
+| uvicorn upload workers | `/run/ugreen-drive/upload-{0,1,2}.sock` | Chunk bodies (`/api/upload/chunk`, `/api/speedtest/upload`) and the whole-folder listing `ugd backup` checks the Drive with (`/api/tree`). One Python process tops out near one CPU core; nginx spreads chunks over these with the main app as fallback. |
 
 The sockets are inside the container (group `www-data`, mode 0770), so other host-network containers can't take or reach the app's port. nginx sets `X-Forwarded-For` and `X-Forwarded-Proto` itself and only passes Cloudflare's client IP and `https` through when the connection comes from cloudflared on 127.0.0.1, so the app can trust those headers. `scripts/entrypoint.sh` starts all of them and runs a watchdog that exits (so Docker restarts the container) if `/api/health` stops answering, and restarts a dead worker or nginx.
 

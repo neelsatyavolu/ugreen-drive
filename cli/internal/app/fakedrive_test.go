@@ -45,6 +45,10 @@ type fakeDrive struct {
 	rangeReads int            // downloads that asked for a byte range
 	failLists  int            // next N folder listings fail with 502
 	listCalls  int            // /api/files requests
+	treeCalls  int            // /api/tree requests
+	noTree     bool           // an older Drive: no /api/tree
+	cutTree    int            // next N /api/tree answers end before the last line
+	treeError  bool           // /api/tree ends with a folder it couldn't read
 	fpCalls    int            // /api/upload/fingerprint requests
 	onRange    func()         // runs after each ranged download (tests swap files mid-read)
 	failDelete bool           // /api/delete answers 403
@@ -241,6 +245,18 @@ func (d *fakeDrive) serve(w http.ResponseWriter, r *http.Request) {
 			d.needsOwner = false
 			writeJSON(w, 200, map[string]any{"ok": true})
 		}
+	case "/api/tree":
+		if d.noTree {
+			fail(w, 404, "Not Found")
+			return
+		}
+		if d.failLists > 0 {
+			d.failLists--
+			fail(w, 502, "bad gateway")
+			return
+		}
+		d.treeCalls++
+		d.serveTree(w, q.Get("path"))
 	case "/api/files":
 		if d.failLists > 0 {
 			d.failLists--
@@ -495,4 +511,36 @@ func (d *fakeDrive) withLAN(t *testing.T) *httptest.Server {
 	d.lanURL = lan.URL
 	d.mu.Unlock()
 	return lan
+}
+
+func (d *fakeDrive) serveTree(w http.ResponseWriter, root string) {
+	if f, ok := d.files[root]; !ok || !f.isDir {
+		fail(w, 404, "Not found")
+		return
+	}
+	enc := json.NewEncoder(w)
+	for dir, f := range d.files {
+		if !f.isDir || (dir != root && !strings.HasPrefix(dir, join(root, ""))) || strings.Contains(dir, "#recycle") {
+			continue
+		}
+		dirs, files := []string{}, [][]any{}
+		for p, child := range d.files {
+			switch {
+			case p == "" || path.Dir("/"+p) != path.Clean("/"+dir):
+			case child.isDir:
+				dirs = append(dirs, path.Base(p))
+			default:
+				files = append(files, []any{path.Base(p), len(child.data), child.mtimeNS})
+			}
+		}
+		enc.Encode(map[string]any{"dir": dir, "dirs": dirs, "files": files})
+	}
+	switch {
+	case d.cutTree > 0:
+		d.cutTree--
+	case d.treeError:
+		enc.Encode(map[string]any{"error": "Private: Permission denied", "status": 403})
+	default:
+		enc.Encode(map[string]any{"done": true})
+	}
 }
