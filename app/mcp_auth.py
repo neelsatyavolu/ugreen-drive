@@ -66,6 +66,9 @@ _SCHEMA = (
         scopes TEXT, resource TEXT, created_at REAL, last_used_at REAL, revoked_at REAL)""",
     """CREATE TABLE IF NOT EXISTS tokens (
         token_hash TEXT PRIMARY KEY, connection_id TEXT, kind TEXT, expires_at REAL, used_at REAL)""",
+    """CREATE TABLE IF NOT EXISTS links (
+        token_hash TEXT PRIMARY KEY, connection_id TEXT, kind TEXT, share TEXT, path TEXT,
+        overwrite INTEGER, expires_at REAL)""",
 )
 
 
@@ -148,6 +151,50 @@ def _live(conn_row: Any, now: float) -> bool:
 def _redirect(params: AuthorizationParams, **extra: str) -> str:
     query = {**extra, **({"state": params.state} if params.state is not None else {})}
     return f"{params.redirect_uri}?{urlencode(query)}"
+
+
+# --- File links (mcp_files.py) ------------------------------------------------
+
+
+def add_link(token: str, connection_id: str, kind: str, share: str, path: str, overwrite: bool, ttl_s: int) -> None:
+    now = time.time()
+    with _database() as conn:
+        conn.execute("DELETE FROM links WHERE expires_at <= ?", (now,))
+        conn.execute("INSERT INTO links VALUES (?, ?, ?, ?, ?, ?, ?)",
+                     (_hash(token), connection_id, kind, share, path, int(overwrite), now + ttl_s))
+
+
+def _link_owner(conn: sqlite3.Connection, connection_id: str, kind: str, resource: str) -> Any:
+    owner = conn.execute("SELECT * FROM connections WHERE id = ?", (connection_id,)).fetchone()
+    if not _live(owner, time.time()) or owner["resource"] != resource:
+        return None
+    return None if kind == "upload" and CHANGE not in owner["scopes"].split() else owner
+
+
+def link_owner_ok(connection_id: str, kind: str, resource: str) -> bool:
+    with _database() as conn:
+        return _link_owner(conn, connection_id, kind, resource) is not None
+
+
+def use_link(token: str, kind: str, resource: str) -> dict[str, Any] | None:
+    """What a link allows, while its connection lives. An upload link is spent by this."""
+    now = time.time()
+    with _database() as conn:
+        row = conn.execute("SELECT * FROM links WHERE token_hash = ? AND kind = ? AND expires_at > ?",
+                           (_hash(token), kind, now)).fetchone()
+        if row is None:
+            return None
+        if kind == "upload":
+            conn.execute("DELETE FROM links WHERE token_hash = ?", (row["token_hash"],))
+        owner = _link_owner(conn, row["connection_id"], kind, resource)
+    if owner is None:
+        return None
+    account = cli_tokens._nas_account(owner["username"], owner["uid"])
+    if account is None:
+        return None
+    return {"share": row["share"], "path": row["path"], "overwrite": bool(row["overwrite"]),
+            "connection": row["connection_id"],
+            "user": {"username": owner["username"], "uid": account.pw_uid, "gid": account.pw_gid}}
 
 
 # --- Consent page ------------------------------------------------------------
@@ -400,7 +447,8 @@ class Provider(OAuthAuthorizationServerProvider[AuthorizationCode, RefreshToken,
             return AccessToken(
                 token=token, client_id=link["client_id"], scopes=link["scopes"].split(),
                 expires_at=int(row["expires_at"]), resource=link["resource"], subject=link["username"],
-                claims={"username": link["username"], "uid": account.pw_uid, "gid": account.pw_gid},
+                claims={"username": link["username"], "uid": account.pw_uid, "gid": account.pw_gid,
+                        "connection": link["id"]},
             )
 
         return await run_in_threadpool(read)
