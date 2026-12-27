@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import errno
 import hashlib
+import json
 import os
 import pwd
 import re
@@ -440,6 +442,104 @@ def list_dir(rel: str, uid: int, gid: int) -> dict[str, Any]:
         "path": "" if path == root else str(path.relative_to(root)).replace("\\", "/"),
         "items": items,
     }
+
+
+# ---------------------------------------------------------------------------
+# Whole-tree listing for `ugd backup`: a big backup has 100,000 folders, and a
+# request for each took many minutes.
+# ---------------------------------------------------------------------------
+_TREE_HOLD_S = 0.05  # credential lock per batch, so other requests get their turn
+
+
+def _fd_is(fd: int, path: str) -> bool:
+    """fd is the folder at this already resolved path."""
+    try:
+        return os.readlink(f"/proc/self/fd/{fd}") == path  # no resolve(): a third of a big walk
+    except OSError:
+        return _fd_realpath(fd) == Path(path)
+
+
+def _scan_tree_folder(rel: str, root: Path) -> tuple[list[str], list[list[Any]]]:
+    """(subfolder names, [name, size, mtime_ns] of the rest) of one folder. Runs under as_user."""
+    path = os.path.join(root, rel) if rel else os.fspath(root)
+    # The walk runs long after paths were checked: read through a descriptor that
+    # is certainly this folder, not a symlink swapped in since.
+    fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
+    dirs: list[str] = []
+    files: list[list[Any]] = []
+    try:
+        if not _fd_is(fd, path):
+            raise FileNotFoundError(errno.ENOENT, "Not found")
+        with os.scandir(fd) as it:
+            for entry in it:
+                if _is_hidden_entry(entry.name):
+                    continue
+                try:
+                    if entry.is_dir(follow_symlinks=False):
+                        dirs.append(entry.name)
+                        continue
+                    st = entry.stat(follow_symlinks=False)
+                except FileNotFoundError:
+                    continue
+                files.append([entry.name, st.st_size, st.st_mtime_ns])
+    finally:
+        os.close(fd)
+    return dirs, files
+
+
+def stream_tree(rel: str, uid: int, gid: int, *, hold_s: float = _TREE_HOLD_S) -> Iterator[bytes]:
+    """
+    List every folder under rel as JSON lines, for a streamed response.
+
+    One ``{"dir", "dirs", "files": [[name, size, mtime_ns], ...]}`` per folder,
+    then ``{"done": true}``, or ``{"error", "status"}`` if one can't be read: a
+    listing without its last line is incomplete. Same entries as list_dir;
+    symlinks aren't followed and #recycle isn't opened.
+    """
+    root = drive_root()  # now: the share root isn't set while the response streams
+    # Not _rel_to_root: it turns "\\etc" (a valid name) into "/etc", which joins outside the share.
+    start = resolve_rel(rel).relative_to(root).as_posix()
+    start = "" if start == "." else start
+    with _translate_os_errors(), as_user(uid, gid):
+        if not (root / start).is_dir():
+            (root / start).lstat()
+            raise FSError("Not a directory", 400)
+    return _tree_lines(start, root, uid, gid, hold_s)
+
+
+def _tree_lines(start: str, root: Path, uid: int, gid: int, hold_s: float) -> Iterator[bytes]:
+    def line(value: dict[str, Any]) -> bytes:
+        return json.dumps(value, separators=(",", ":")).encode() + b"\n"
+
+    stack = [start]
+    current = start
+    try:
+        while stack:
+            batch: list[dict[str, Any]] = []
+            with as_user(uid, gid):
+                deadline = time.monotonic() + hold_s
+                while stack:
+                    current = stack.pop()
+                    try:
+                        dirs, files = _scan_tree_folder(current, root)
+                    except OSError as e:
+                        # ELOOP: now a symlink.
+                        if e.errno not in (errno.ENOENT, errno.ENOTDIR, errno.ELOOP):
+                            raise
+                        dirs = None  # deleted or replaced since its parent was read
+                    if dirs is not None:
+                        batch.append({"dir": current, "dirs": dirs, "files": files})
+                        prefix = f"{current}/" if current else ""
+                        stack += [prefix + name for name in dirs if name != RECYCLE_NAME]
+                    if time.monotonic() >= deadline:
+                        break
+            yield b"".join(map(line, batch))
+        yield line({"done": True})
+    except FSError as e:
+        yield line({"error": str(e), "status": e.status})
+    except OSError as e:
+        status = 403 if isinstance(e, PermissionError) else 500
+        yield line({"error": f"{current}: {e.strerror or 'Filesystem error'}", "status": status})
 
 
 # ---------------------------------------------------------------------------

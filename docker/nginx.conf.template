@@ -48,7 +48,7 @@ server {
     gzip_proxied any;
     gzip_comp_level 5;
     gzip_min_length 256;
-    gzip_types text/plain text/css text/javascript application/javascript application/json image/svg+xml application/xml;
+    gzip_types text/plain text/css text/javascript application/javascript application/json application/x-ndjson image/svg+xml application/xml;
 
     # Versioned static files (?v= on JS/CSS/PNG): safe to cache hard.
     location /assets/ {
@@ -100,7 +100,8 @@ server {
         add_header Pragma "no-cache" always;
     }
 
-    location ~ ^/api/(upload/chunk|speedtest/upload)$ {
+    # Also /api/tree: a walk of a whole backup would slow the main app's process.
+    location ~ ^/api/(upload/chunk|speedtest/upload|tree)$ {
         proxy_pass http://ugd_upload;
         proxy_http_version 1.1;
         proxy_set_header Host $http_host;

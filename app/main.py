@@ -81,6 +81,7 @@ from fsops import (
     resolve_rel,
     resolve_within,
     search,
+    stream_tree,
     use_share_root,
     upload_fingerprint,
     write_upload_stream,
@@ -1159,6 +1160,19 @@ def api_list(request: Request, path: str = "") -> dict[str, Any]:
         return data
     except FSError as e:
         raise _fs_http(e) from e
+
+
+@app.get("/api/tree")
+def api_tree(request: Request, path: str = "") -> StreamingResponse:
+    """Everything under a folder in one streamed answer (see fsops.stream_tree)."""
+    user = _require_user(request)
+    share = _active_share(request, user)
+    try:
+        with use_share_root(share_path(share)):
+            lines = stream_tree(path, user["uid"], user["gid"])
+    except FSError as e:
+        raise _fs_http(e) from e
+    return StreamingResponse(lines, media_type="application/x-ndjson")
 
 
 @app.post("/api/upload/fingerprint")

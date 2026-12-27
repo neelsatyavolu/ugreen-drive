@@ -315,7 +315,7 @@ func cmdBackup(ctx context.Context, r *runner, args []string) error {
 	}
 	r.phase("checking")
 	if in.full {
-		in.index, err = parallelRemoteIndex(ctx, client, root)
+		in.index, err = remoteTree(ctx, client, root)
 	} else {
 		in.index, err = listDirs(ctx, client, backupDirsToList(in))
 	}
@@ -458,6 +458,17 @@ func (r *runner) phase(name string) {
 	if r.progressEvents {
 		writeEvent(r.env.Stderr, map[string]any{"event": "phase", "phase": name})
 	}
+}
+
+// remoteTree lists everything under root in one request, or folder by folder
+// on a Drive too old for that. A missing root is an empty index.
+func remoteTree(ctx context.Context, client *api.Client, root string) (map[string]api.Entry, error) {
+	index, err := withRetry(ctx, func() (map[string]api.Entry, error) { return client.Tree(ctx, root) })
+	var apiErr *api.Error
+	if errors.As(err, &apiErr) && apiErr.Status == http.StatusNotFound {
+		return parallelRemoteIndex(ctx, client, root)
+	}
+	return index, err
 }
 
 // parallelRemoteIndex lists everything under root, several folders at a time.
