@@ -1,6 +1,6 @@
-import { el } from "./dom.js?v=20261226-mcp";
-import { marked } from "./vendor/marked.js?v=20261226-mcp";
-import DOMPurify from "./vendor/dompurify.js?v=20261226-mcp";
+import { el } from "./dom.js?v=20261226-sizes";
+import { marked } from "./vendor/marked.js?v=20261226-sizes";
+import DOMPurify from "./vendor/dompurify.js?v=20261226-sizes";
 
 export function isMarkdown(name) {
   return /\.(md|markdown)$/i.test(name);

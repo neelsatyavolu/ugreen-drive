@@ -300,6 +300,9 @@ struct BackupStatusRow: View {
             if backup.phase == .folders, p.filesTotal > 0 {
                 return "\(p.filesDone.formatted()) of \(p.filesTotal.formatted()) folders on the Drive"
             }
+            if backup.phase == .checking, p.filesTotal > 0 {
+                return "\(p.filesDone.formatted()) of \(p.filesTotal.formatted()) changed files compared"
+            }
             guard backup.phase == .uploading, p.filesTotal > 0 else { return nil }
             return "\(p.filesDone)/\(p.filesTotal) files · \(Formatting.bytes(p.bytesDone)) of \(Formatting.bytes(p.bytesTotal))"
         }

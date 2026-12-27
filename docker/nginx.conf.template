@@ -100,8 +100,9 @@ server {
         add_header Pragma "no-cache" always;
     }
 
-    # Also /api/tree: a walk of a whole backup would slow the main app's process.
-    location ~ ^/api/(upload/chunk|speedtest/upload|tree)$ {
+    # Also /api/tree and /api/upload/fingerprints: checking a whole backup would
+    # slow the main app's process.
+    location ~ ^/api/(upload/chunk|upload/fingerprints|speedtest/upload|tree)$ {
         proxy_pass http://ugd_upload;
         proxy_http_version 1.1;
         proxy_set_header Host $http_host;
