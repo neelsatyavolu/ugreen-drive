@@ -86,31 +86,12 @@ def _iter_passwd_file(path: Path) -> list[_Pw]:
     return out
 
 
-def _user_from_passwd_file(path: Path, name: str) -> _Pw | None:
-    if not name:
-        return None
-    for pw in _iter_passwd_file(path):
-        if pw.pw_name == name:
-            return pw
-    return None
-
-
-def _user_from_passwd_email(path: Path, email: str) -> _Pw | None:
-    want = (email or "").strip().lower()
-    if not want or "@" not in want:
-        return None
-    for pw in _iter_passwd_file(path):
-        if pw.pw_uid < 1000:
-            continue
-        if gecos_email(pw.pw_gecos) == want:
-            return pw
-    return None
-
-
 def _pwd_user(name: str) -> pwd.struct_passwd | _Pw | None:
-    host = _user_from_passwd_file(_HOST_PASSWD, name)
-    if host is not None:
-        return host
+    """The NAS account. When the live host file can be read it has the last word: the
+    container's own /etc/passwd can still list a user who was deleted on the NAS."""
+    rows = _iter_passwd_file(_HOST_PASSWD)
+    if rows:
+        return next((pw for pw in rows if pw.pw_name == name), None)
     try:
         return pwd.getpwnam(name)
     except KeyError:
@@ -126,12 +107,12 @@ def linux_user_email(name: str) -> str | None:
 
 def linux_user_by_email(email: str) -> _Pw | None:
     """NAS user whose stored email matches, else None. Never local-part fallback."""
-    host = _user_from_passwd_email(_HOST_PASSWD, email)
-    if host is not None:
-        return host
     want = (email or "").strip().lower()
     if not want or "@" not in want:
         return None
+    rows = _iter_passwd_file(_HOST_PASSWD)
+    if rows:
+        return next((pw for pw in rows if pw.pw_uid >= 1000 and gecos_email(pw.pw_gecos) == want), None)
     try:
         for pw in pwd.getpwall():
             if pw.pw_uid < 1000:

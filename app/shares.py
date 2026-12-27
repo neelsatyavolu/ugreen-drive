@@ -498,10 +498,32 @@ def _user_in_samba_list(spec: str, username: str, groups: set[str]) -> bool:
     if not (spec or "").strip():
         return False
     try:
-        tokens = shlex.split(spec)
+        # Samba separates names with spaces, commas or semicolons.
+        lexer = shlex.shlex(spec, posix=True)
+        lexer.whitespace += ",;"
+        lexer.whitespace_split = True
+        lexer.commenters = ""
+        tokens = list(lexer)
     except ValueError:
         tokens = spec.split()
     return any(_token_matches_user(t, username, groups) for t in tokens)
+
+
+def write_refused(share: str, username: str, gid: int) -> bool:
+    """True if UGOS's Samba settings make this shared folder read-only for the user.
+
+    Disk permissions are left to the file operation itself, which runs as the user:
+    a folder inside the share can be writable when its top level isn't.
+    """
+    meta = _load_samba_shares().get(share)
+    if meta is None:
+        return False
+    groups = set(user_group_names(username, gid))
+    if meta["valid_users"].strip() and not _user_in_samba_list(meta["valid_users"], username, groups):
+        return True
+    if meta["write_list"].strip():
+        return not _user_in_samba_list(meta["write_list"], username, groups)
+    return not meta["writeable"]
 
 
 def _probe_share(

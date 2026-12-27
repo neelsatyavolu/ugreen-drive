@@ -219,3 +219,23 @@ def test_reused_answer_still_checks_the_nas_account(store):
     del store["users"]["alex"]
     assert cli_tokens.lookup(issued["token"]) is None
     assert cli_tokens.lookup_id(issued["id"]) is None
+
+
+def test_user_deleted_on_the_nas_loses_the_sign_in(store, monkeypatch, tmp_path):
+    host = tmp_path / "passwd"
+    host.write_text("alex:x:1001:100::/home/alex:/bin/sh\nsam:x:1002:100::/home/sam:/bin/sh\n")
+    monkeypatch.setattr("users._HOST_PASSWD", host)
+    issued = sign_in()
+    assert cli_tokens.lookup(issued["token"])["uid"] == 1001
+    host.write_text("sam:x:1002:100::/home/sam:/bin/sh\n")  # the container's copy still has alex
+    assert cli_tokens.lookup(issued["token"]) is None
+    assert cli_tokens.lookup_id(issued["id"]) is None
+    with pytest.raises(ValueError):
+        sign_in()
+
+
+def test_user_added_after_the_container_started_can_sign_in(store, monkeypatch, tmp_path):
+    host = tmp_path / "passwd"
+    host.write_text("newbie:x:1005:100::/home/newbie:/bin/sh\n")
+    monkeypatch.setattr("users._HOST_PASSWD", host)
+    assert cli_tokens.lookup(sign_in("newbie")["token"])["uid"] == 1005

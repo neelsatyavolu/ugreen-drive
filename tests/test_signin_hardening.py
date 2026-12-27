@@ -54,6 +54,7 @@ def linked(monkeypatch):
     links = {"me@example.com": "admin"}
     monkeypatch.setattr(main, "resolve_nas_user", lambda email: SimpleNamespace(username=links[email], uid=1001)
                         if email in links else None)
+    monkeypatch.setattr(main, "_pwd_user", lambda name: SimpleNamespace(pw_name=name, pw_uid=1001, pw_gid=100))
     return links
 
 
@@ -80,10 +81,25 @@ def test_relinking_to_another_user_ends_the_old_session(linked):
         main._require_session_user(_request_with(user))
 
 
-def test_password_sessions_are_not_rechecked(linked):
+def test_password_sessions_do_not_need_a_linked_email(linked):
     linked.clear()
     user = {"email": "", "username": "admin", "uid": 1001, "gid": 100}
     assert main._require_session_user(_request_with(user))["username"] == "admin"
+
+
+@pytest.mark.parametrize("now", [None, SimpleNamespace(pw_name="admin", pw_uid=1002, pw_gid=100)])
+def test_browser_sign_ins_end_with_the_nas_account(linked, monkeypatch, now):
+    """Deleted, or deleted and created again with the same name."""
+    user = {"email": "", "username": "admin", "uid": 1001, "gid": 100}
+    transfer = main.transfer_tokens.mint(main.settings.session_secret, user)
+    bulk = SimpleNamespace(headers={"authorization": f"Bearer {transfer}"}, session={},
+                           url=SimpleNamespace(path="/api/download"))
+    assert main._require_user(bulk)["username"] == "admin"
+    monkeypatch.setattr(main, "_pwd_user", lambda name: now)
+    for call in (lambda: main._require_session_user(_request_with(user)), lambda: main._require_user(bulk)):
+        with pytest.raises(main.HTTPException) as caught:
+            call()
+        assert caught.value.status_code == 401
 
 
 def test_admin_comes_from_the_host_group_file(monkeypatch):

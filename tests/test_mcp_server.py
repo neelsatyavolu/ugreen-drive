@@ -293,7 +293,7 @@ def test_removed_or_recreated_nas_user_loses_access(client, world):
 def test_live_host_accounts_win_over_the_stale_container_copy(client, world, monkeypatch, tmp_path):
     host = tmp_path / "passwd"
     host.write_text("alex:x:1001:100::/home/alex:/bin/sh\nsam:x:1002:100::/home/sam:/bin/sh\n")
-    monkeypatch.setattr(mcp_auth.users, "_HOST_PASSWD", host)
+    monkeypatch.setattr("users._HOST_PASSWD", host)
     _, tokens = connect(client)
     assert rpc(client, tokens["access_token"]).status_code == 200
     host.write_text("sam:x:1002:100::/home/sam:/bin/sh\n")  # getpwnam still finds alex
