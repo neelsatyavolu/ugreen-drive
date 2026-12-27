@@ -55,6 +55,19 @@ final class BackupTests: XCTestCase {
         XCTAssertTrue(BackupController.isDue(lastAttempt: now.addingTimeInterval(-86400), now: now, every: 86400))
     }
 
+    func testDailyBackupsCheckTheWholeDriveEveryThirdDay() {
+        let start = Date(timeIntervalSince1970: 1_800_000_000)
+        var lastVerify: Date?
+        let full = (0..<7).filter { day in
+            // The schedule is looked at every minute, so runs start a little late.
+            let now = start.addingTimeInterval(Double(day) * 86_460)
+            guard BackupController.isDue(lastAttempt: lastVerify, now: now, every: BackupController.verifyInterval) else { return false }
+            lastVerify = now
+            return true
+        }
+        XCTAssertEqual(full, [0, 3, 6])
+    }
+
     func testReadsTheCLIResult() throws {
         let json = #"{"uploaded":3,"bytes":2048,"unchanged":10,"deleted":["a"],"pending_delete":2,"conflicts":[],"failed":[{"path":"x","error":"e"}]}"#
         let outcome = try XCTUnwrap(BackupController.outcome(stdout: Data(json.utf8), at: Date(timeIntervalSince1970: 0)))

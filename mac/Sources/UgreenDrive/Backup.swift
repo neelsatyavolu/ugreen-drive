@@ -57,8 +57,10 @@ final class BackupController: ObservableObject {
     }
 
     nonisolated static let interval: TimeInterval = 60 * 60
-    /// A full check against the Drive (catches files removed there) once a day.
-    static let verifyInterval: TimeInterval = 24 * 60 * 60
+    /// A full check against the Drive (catches files removed there) every three
+    /// days, counted from the start of a run like the schedule: from its end, a
+    /// daily backup would only get to it on the fourth day.
+    nonisolated static let verifyInterval: TimeInterval = 3 * 24 * 60 * 60
     nonisolated static let deleteAfter = "168h"
 
     @Published private(set) var settings: Settings?
@@ -140,7 +142,7 @@ final class BackupController: ObservableObject {
         guard !isRunning, isConfigured, let settings, available else { return }
         let now = Date()
         lastAttempt = now
-        runVerify = lastVerify.map { now.timeIntervalSince($0) >= Self.verifyInterval } ?? true
+        runVerify = Self.isDue(lastAttempt: lastVerify, now: now, every: Self.verifyInterval)
         queue = settings.sources
         runResults = []
         runAllOK = true
@@ -276,7 +278,7 @@ final class BackupController: ObservableObject {
             runIfDue()
             return
         }
-        if runAllOK && !stopped && runVerify { lastVerify = Date() }
+        if runAllOK && !stopped && runVerify { lastVerify = lastAttempt }
         if let combined = Self.combined(runResults, at: Date()) { record(combined) }
         if drive?.isTransferring == false { drive?.updater.transfersIdle() }
     }
