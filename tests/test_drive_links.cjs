@@ -132,6 +132,7 @@ test('Google and email login preserve the linked destination', () => {
   c.$ = () => ({});
   c.show = c.hideBootSplash = c.bindNasLogin = () => {};
   c.location.hash = '#/Album?share=Photos&file=Album%2Fdoc.pdf';
+  c.listings = { clear() {} };
   vm.runInContext(source.match(/^function showLogin\([^]*?^}/m)[0], c);
   c.showLogin();
   assert.equal(bound, true);

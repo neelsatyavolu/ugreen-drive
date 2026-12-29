@@ -11,10 +11,12 @@ import mimetypes
 import os
 import re
 import secrets
+import threading
 import time
 from contextlib import asynccontextmanager
+from functools import wraps
 from pathlib import Path
-from typing import Any, AsyncIterator
+from typing import Any, AsyncIterator, Callable
 from urllib.parse import quote, urlencode, urlparse
 
 import httpx
@@ -24,6 +26,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
+import anyio.to_thread
 from anyio import CapacityLimiter
 from pydantic import BaseModel, Field
 from starlette.middleware.sessions import SessionMiddleware
@@ -1152,6 +1155,26 @@ def auth_logout(request: Request) -> JSONResponse:
     return JSONResponse({"ok": True})
 
 
+# Slow work gets threads of its own. In the shared pool (40), a folder of photos
+# making thumbnails or a few size counts took every thread, and listings waited.
+_THUMB_THREADS = CapacityLimiter(12)
+_SIZE_THREADS = CapacityLimiter(6)
+_SEARCH_THREADS = CapacityLimiter(6)
+
+
+def _own_threads(limiter: CapacityLimiter) -> Callable[[Callable[..., Any]], Callable[..., Any]]:
+    """Run a sync endpoint in the limiter's threads instead of the shared pool."""
+
+    def wrap(endpoint: Callable[..., Any]) -> Callable[..., Any]:
+        @wraps(endpoint)
+        async def run(*args: Any, **kwargs: Any) -> Any:
+            return await anyio.to_thread.run_sync(lambda: endpoint(*args, **kwargs), limiter=limiter)
+
+        return run
+
+    return wrap
+
+
 @app.get("/api/files")
 def api_list(request: Request, path: str = "") -> dict[str, Any]:
     user = _require_user(request)
@@ -1214,7 +1237,7 @@ def api_upload_fingerprints(request: Request, batch: FingerprintBatch) -> dict[s
 
 
 @app.get("/api/folder-sizes")
-def api_folder_sizes(
+async def api_folder_sizes(
     request: Request,
     path: list[str] = Query(default=[]),
     full: bool = False,
@@ -1224,15 +1247,33 @@ def api_folder_sizes(
 
     Used by the UI after listing so the file list stays fast; results are
     TTL-cached server-side. A folder too big for the quick count comes back with
-    incomplete=true; full=1 then counts it to the end (up to 85 s).
+    incomplete=true; full=1 then counts it to the end (up to 85 s). The count
+    stops when the browser leaves the folder and drops the request.
     """
+    gone = threading.Event()
+
+    async def watch() -> None:
+        # Not request.is_disconnected(): behind this app's middleware it never turns true.
+        while (await request.receive())["type"] != "http.disconnect":
+            pass
+        gone.set()
+
+    watcher = asyncio.create_task(watch())
+    try:
+        return await anyio.to_thread.run_sync(
+            lambda: _folder_sizes_for(request, path, full, gone.is_set), limiter=_SIZE_THREADS)
+    finally:
+        watcher.cancel()
+
+
+def _folder_sizes_for(request: Request, path: list[str], full: bool, gone: Callable[[], bool]) -> dict[str, Any]:
     user = _require_user(request)
     share = _active_share(request, user)
     if not path:
         return {"sizes": {}, "share": share}
     try:
         with use_share_root(share_path(share)):
-            data = folder_sizes(path, user["uid"], user["gid"], full=full)
+            data = folder_sizes(path, user["uid"], user["gid"], full=full, cancelled=gone)
         data["share"] = share
         return data
     except FSError as e:
@@ -1240,6 +1281,7 @@ def api_folder_sizes(
 
 
 @app.get("/api/search")
+@_own_threads(_SEARCH_THREADS)
 def api_search(
     request: Request,
     q: str = Query("", min_length=0, max_length=200),
@@ -1778,6 +1820,7 @@ def api_download(
 
 
 @app.get("/api/thumbnail")
+@_own_threads(_THUMB_THREADS)
 def api_thumbnail(
     request: Request,
     path: str,
@@ -1984,7 +2027,7 @@ def _link_listing(payload: dict[str, Any], root: Path, rel: str, sub: str) -> di
     uid, gid = int(payload["uid"]), int(payload["gid"])
     try:
         with use_share_root(root):
-            with as_user(uid, gid):
+            with as_user(uid, gid, shared=True):
                 if not resolve_rel(rel).is_dir():
                     return None
             listing = list_dir(rel, uid, gid)
@@ -2037,7 +2080,7 @@ async def api_mint_file_link(request: Request) -> dict[str, Any]:
     try:
         with use_share_root(share_path(share)) as root:
             target = resolve_rel(rel)
-            with as_user(uid, gid):
+            with as_user(uid, gid, shared=True):
                 is_dir = target.is_dir()
             if is_dir:
                 canonical = target.relative_to(root)

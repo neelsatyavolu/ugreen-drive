@@ -183,7 +183,7 @@ def set_days(days: int, by: str = "") -> int:
     if days not in CHOICES:
         raise ValueError(f"Choose one of: {', '.join(map(str, CHOICES))} days")
     path = _settings_path()
-    tmp = path.with_name(path.name + ".tmp")
+    tmp = path.with_name(f"{path.name}.{threading.get_ident()}.tmp")  # two saves can overlap
     try:
         with fsops.as_root():
             path.parent.mkdir(parents=True, exist_ok=True)

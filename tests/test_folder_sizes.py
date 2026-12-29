@@ -41,7 +41,7 @@ def test_count_has_no_item_limit():
 def test_lock_is_released_during_a_long_count(share, monkeypatch):
     held = []
     real = fsops.as_user
-    monkeypatch.setattr(fsops, "as_user", lambda *a: held.append(1) or real(*a))
+    monkeypatch.setattr(fsops, "as_user", lambda *a, **kw: held.append(1) or real(*a, **kw))
     monkeypatch.setattr(fsops, "_TREE_HOLD_S", 0)
     fsops.folder_sizes(["Mac"], 0, 0)
     assert len(held) > 13  # 13 folders, each its own turn

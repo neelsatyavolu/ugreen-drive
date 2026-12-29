@@ -562,7 +562,7 @@ def _probe_share(
     # else: open to anyone who can list on disk
 
     # Must be able to enter+list for the web browser to work.
-    with as_user(uid, gid, uname or None):
+    with as_user(uid, gid, uname or None, shared=True):
         try:
             if not root.is_dir():
                 return None

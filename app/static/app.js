@@ -2,10 +2,10 @@
  * ugreen-drive — file browser front end.
  * Talks to the FastAPI backend in api.js and renders the Blackletter UI (DESIGN.md).
  */
-import { bindEmailSignIn } from "./email-sign-in.js?v=20261226-sizes";
-import { lanBootPlan } from "./lan.js?v=20261226-sizes";
-import * as api from "./api.js?v=20261226-sizes";
-import { ApiError } from "./api.js?v=20261226-sizes";
+import { bindEmailSignIn } from "./email-sign-in.js?v=20261228-instant";
+import { lanBootPlan } from "./lan.js?v=20261228-instant";
+import * as api from "./api.js?v=20261228-instant";
+import { ApiError } from "./api.js?v=20261228-instant";
 import {
   describeKind,
   displayName,
@@ -22,10 +22,11 @@ import {
   isUnderRecycle,
   pathParts,
   previewKind,
-} from "./format.js?v=20261226-sizes";
-import { $, el, icon, show } from "./dom.js?v=20261226-sizes";
-import { createRowRenderer } from "./rows.js?v=20261226-sizes";
-import { openSettingsModal } from "./settings.js?v=20261226-sizes";
+} from "./format.js?v=20261228-instant";
+import { $, el, icon, show } from "./dom.js?v=20261228-instant";
+import { createListings } from "./listings.js?v=20261228-instant";
+import { createRowRenderer } from "./rows.js?v=20261228-instant";
+import { openSettingsModal } from "./settings.js?v=20261228-instant";
 import {
   setQuickScope,
   listFavorites,
@@ -34,7 +35,7 @@ import {
   listRecents,
   pushRecent,
   removePath,
-} from "./quick.js?v=20261226-sizes";
+} from "./quick.js?v=20261228-instant";
 
 const THEME_KEY = "ifd-theme";
 const VIEW_KEY = "ifd-view";
@@ -152,6 +153,10 @@ let toastTimer = null;
 let dragDepth = 0;
 let skeletonTimer = null;
 let loadRequestId = 0;
+/** Folder listings seen this session; see listings.js. */
+const listings = createListings((path) => api.listFiles(path));
+/** Stops the folder-size requests of the folder being left. */
+let sizesAbort = null;
 let searchTimer = null;
 /** Don't flash the skeleton for sub-threshold navigations (NAS is often this fast). */
 const SKELETON_DELAY_MS = 200;
@@ -840,8 +845,33 @@ function navigate(path) {
 /* ---------------------------------------------------------------------------
    Data loading
    --------------------------------------------------------------------------- */
+function applyListing(data) {
+  const selected = state.selection;
+  state.path = data.path || "";
+  state.items = data.items || [];
+  state.hasRecycle = Boolean(data.has_recycle);
+  state.loading = false;
+  state.showSkeleton = false;
+  if (selected.size) {
+    // Picked while the listing was being refreshed: keep what is still there.
+    state.selection = new Set(state.items.filter((item) => selected.has(item.path)).map((item) => item.path));
+  }
+  retryStoppedThumbs();
+  // Keep sidebar tree in sync with the open folder.
+  state.treeChildren[state.path] = state.items.filter(isOpenableFolder);
+  // Expand path ancestors; collapse anything no longer on the path so
+  // Up / browser-back doesn't leave a trail of open folders.
+  syncTreeExpanded(state.path);
+}
+
 async function loadFolder(path) {
   const requestId = ++loadRequestId;
+  const refreshing = path === state.path && state.items.length > 0;
+  // The folder being left no longer needs its sizes or thumbnails: free the
+  // connections (a browser has six per site) and the NAS for the one being opened.
+  sizesAbort?.abort();
+  sizesAbort = new AbortController();
+  if (!refreshing) stopThumbs();
   state.path = path;
   state.loading = true;
   state.showSkeleton = false;
@@ -854,6 +884,12 @@ async function loadFolder(path) {
   // Keep the previous listing on screen for fast loads. Only reveal the
   // skeleton if the NAS still hasn't answered after SKELETON_DELAY_MS.
   if (skeletonTimer) clearTimeout(skeletonTimer);
+  // Opened before: show that listing now, and what changed when the NAS answers.
+  const known = refreshing ? null : listings.peek(state.share, path);
+  if (known) {
+    applyListing(known);
+    renderTree();
+  }
   skeletonTimer = setTimeout(() => {
     if (state.loading && requestId === loadRequestId) {
       state.showSkeleton = true;
@@ -864,18 +900,9 @@ async function loadFolder(path) {
   render();
 
   try {
-    const data = await api.listFiles(path);
+    const data = await listings.load(state.share, path, { join: !refreshing });
     if (requestId !== loadRequestId) return;
-    state.path = data.path || "";
-    state.items = data.items || [];
-    state.hasRecycle = Boolean(data.has_recycle);
-    state.loading = false;
-    state.showSkeleton = false;
-    // Keep sidebar tree in sync with the open folder.
-    state.treeChildren[state.path] = state.items.filter(isOpenableFolder);
-    // Expand path ancestors; collapse anything no longer on the path so
-    // Up / browser-back doesn't leave a trail of open folders.
-    syncTreeExpanded(state.path);
+    applyListing(data);
     if (state.path && !isUnderRecycle(state.path)) pushRecent(state.path);
     warmFolderThumbs();
   } catch (error) {
@@ -924,12 +951,20 @@ function itemSizeLabel(item) {
  * and patch the SIZE column (and grid meta) without a full re-render.
  */
 async function hydrateFolderSizes(requestId) {
+  const signal = sizesAbort?.signal;
+  // Counted this time. Sizes from an earlier visit stay on screen meanwhile.
+  const counted = new Set();
+  const unfinished = new Set();
   const applySizes = (sizes) => {
     let changed = false;
     for (const item of state.items) {
-      if (!item.is_dir || (item._sizeLoaded && !item.size_incomplete)) continue;
-      const hit = sizes[item.path];
+      const hit = item.is_dir ? sizes[item.path] : null;
       if (!hit) continue;
+      counted.add(item.path);
+      if (hit.incomplete) unfinished.add(item.path);
+      else unfinished.delete(item.path);
+      // "At least 3 GB" is no news when the whole size is known.
+      if (hit.incomplete && item._sizeLoaded && !item.size_incomplete && hit.size <= item.size) continue;
       item.size = Number(hit.size) || 0;
       item.size_incomplete = Boolean(hit.incomplete);
       item._sizeLoaded = true;
@@ -939,7 +974,7 @@ async function hydrateFolderSizes(requestId) {
   };
 
   const pendingPaths = () =>
-    (state.items || []).filter((item) => item.is_dir && !item._sizeLoaded).map((item) => item.path);
+    (state.items || []).filter((item) => item.is_dir && !counted.has(item.path)).map((item) => item.path);
 
   // Ask again for any the server skipped when a request's shared time budget
   // ran out, as long as each pass gets somewhere.
@@ -957,7 +992,7 @@ async function hydrateFolderSizes(requestId) {
       const chunk = paths.slice(i, i + CHUNK);
       let data;
       try {
-        data = await api.folderSizes(chunk);
+        data = await api.folderSizes(chunk, { signal });
       } catch {
         // Leave "…" — list is still usable without sizes.
         continue;
@@ -968,10 +1003,10 @@ async function hydrateFolderSizes(requestId) {
   }
 
   // Folders too big for the quick count: count each to the end.
-  for (const item of (state.items || []).filter((it) => it.is_dir && it.size_incomplete)) {
+  for (const item of (state.items || []).filter((it) => unfinished.has(it.path))) {
     if (requestId !== loadRequestId) return;
     try {
-      const data = await api.folderSizes([item.path], { full: true });
+      const data = await api.folderSizes([item.path], { full: true, signal });
       if (requestId !== loadRequestId) return;
       applySizes(data?.sizes || {});
     } catch {
@@ -1091,6 +1126,7 @@ async function loadUsage() {
         closeModal();
         state.items = [];
         state.treeChildren = Object.create(null);
+        listings.clear();
         void loadFolder(state.path);
         void loadUsage();
       }, Math.max(1000, usage.expires_at * 1000 - Date.now() + 1000));
@@ -1158,6 +1194,7 @@ function hideBootSplash() {
 }
 
 function showLogin() {
+  listings.clear();
   for (const link of document.querySelectorAll('a[href^="/auth/login"]')) {
     link.href = `/auth/login?next=${encodeURIComponent(`/${location.hash || "#/"}`)}`;
   }
@@ -1282,7 +1319,7 @@ function showBrowser() {
 
 /** First-run setup (admins): its own module, loaded only when needed. */
 function openSetupScreen() {
-  import("./setup.js?v=20261226-sizes")
+  import("./setup.js?v=20261228-instant")
     .then(({ openSetup }) => openSetup({ toast, onDone: (name) => applyDriveName(name) }))
     .catch(() => toast("Couldn't open setup.", "error"));
 }
@@ -1636,6 +1673,8 @@ async function switchShare(shareId) {
     // Pin client header first so concurrent list calls use the new root.
     api.setActiveShare(shareId);
     const res = await api.setShare(shareId);
+    // A personal folder can lock while another share is open: don't keep its listings.
+    if (state.share.startsWith("~")) listings.clear();
     state.share = res.share || shareId;
     state.shares = res.shares || state.shares;
     api.setActiveShare(state.share);
@@ -2005,6 +2044,28 @@ function thumbCandidate(item) {
   return kind === "image" && fileExt(item.name) !== "svg";
 }
 
+const thumbsLoading = new Map(); // img -> item
+let stoppedThumbs = [];
+
+/** Cancel thumbnails still on their way for a folder being left. */
+function stopThumbs() {
+  for (const [img, item] of thumbsLoading) {
+    img.onload = img.onerror = null;
+    img.removeAttribute("src");
+    stoppedThumbs.push(item);
+  }
+  thumbsLoading.clear();
+}
+
+/** Rows whose thumbnail was cancelled ask for it again when they're next shown. */
+function retryStoppedThumbs() {
+  for (const item of stoppedThumbs) {
+    listRows.forget(item);
+    gridTiles.forget(item);
+  }
+  stoppedThumbs = [];
+}
+
 /**
  * Type icon immediately; swap to a server thumb only after it loads.
  * Avoids blank/broken squares while ffmpeg/Pillow generate (or on cold cache).
@@ -2022,11 +2083,13 @@ function thumbOrIcon(item, kind, { size, imgClass, iconPx }) {
     draggable: "false",
   });
   img.onload = () => {
+    thumbsLoading.delete(img);
     if (wrap.isConnected) wrap.replaceChildren(img);
   };
   img.onerror = () => {
-    /* keep the type icon */
+    thumbsLoading.delete(img); // keep the type icon
   };
+  thumbsLoading.set(img, item);
   img.src = api.thumbnailUrl(item.path, size, item.mtime);
   return wrap;
 }
@@ -2519,7 +2582,7 @@ function openPreview(item) {
     downloadItems([item]);
     return;
   }
-  import("./viewer.js?v=20261226-sizes").then(({ openPreview: openViewer }) => {
+  import("./viewer.js?v=20261228-instant").then(({ openPreview: openViewer }) => {
     openViewer(item, {
       siblings: visibleItems().filter((entry) => previewKind(entry)),
       downloadUrl: api.downloadUrl,
@@ -2710,6 +2773,7 @@ function invalidateTreeAround(paths, dest) {
     keys.add(parentPath(path));
     keys.add(path);
   }
+  listings.invalidate(state.share, keys);
   for (const key of keys) {
     if (Object.prototype.hasOwnProperty.call(state.treeChildren, key)) {
       delete state.treeChildren[key];
@@ -4560,6 +4624,7 @@ async function startUploads(files) {
       entry.loadedBytes = entry.size || 0;
       entry.speedBps = null;
       entry._speedHist = null;
+      listings.invalidate(state.share, [dest]);
       // Show it in the listing now rather than waiting for the whole batch.
       if (!entry.skipped && destinationInView(dest)) scheduleListingRefresh();
     } catch (error) {
@@ -4796,7 +4861,24 @@ function closeDrawer() {
 /* ---------------------------------------------------------------------------
    Wiring
    --------------------------------------------------------------------------- */
+/** Fetch a folder while the pointer rests on it or presses it, so the click finds it there. */
+function bindFolderPrefetch() {
+  const HOVER_MS = 40; // passing over a list isn't a wish to open each folder
+  let timer = null;
+  const folderAt = (event) => event.target.closest?.("[data-drop-path]")?.dataset.dropPath;
+  const fetchNow = (path) => {
+    if (path !== undefined && path !== state.path) listings.prefetch(state.share, path);
+  };
+  document.addEventListener("pointerover", (event) => {
+    clearTimeout(timer);
+    const path = folderAt(event);
+    if (path !== undefined) timer = setTimeout(() => fetchNow(path), HOVER_MS);
+  }, { passive: true });
+  document.addEventListener("pointerdown", (event) => fetchNow(folderAt(event)), { passive: true });
+}
+
 function bindEvents() {
+  bindFolderPrefetch();
   const hint = $("search-hint");
   if (hint) {
     const combo = isApplePlatform() ? "⌘K" : "Ctrl+K";

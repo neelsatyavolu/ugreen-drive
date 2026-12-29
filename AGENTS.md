@@ -13,7 +13,7 @@ This repo is public and MIT. Every commit, message, branch, issue and PR is worl
 
 ## Non-negotiables
 
-- File operations go through `fsops` path resolution and run inside `as_user(uid, gid)`. Never touch the share as root.
+- File operations go through `fsops` path resolution and run inside `as_user(uid, gid)`. Never touch the share as root. Pass `shared=True` only for work that just reads, and don't start threads inside `as_user`.
 - Sessions only ever carry NAS users with uid ≥ 1000.
 - Keep the existing hardening: session-secret strength check, NAS sign-in lockouts and OTP caps, cross-site write blocking, the inline-preview allowlist and sandbox CSP, symlink checks.
 - Google and email sign-in only work for emails an admin linked in Settings → People. Don't add domain-wide or name-matching fallbacks.
@@ -29,6 +29,7 @@ app/config.py            Env defaults (pydantic-settings)
 app/users.py             passwd lookups; linked email → NAS user
 app/shares.py            Shared-folder discovery (smbshare.conf) and access checks
 app/fsops.py             Path-safe file operations as the NAS user
+app/credentials.py       Per-thread switch to a NAS user (raw system calls; never mix with os.seteuid & co.)
 app/ugos_api.py          UGOS login API (password, 2FA) and personal-folder calls
 app/email_auth.py        Email-code sign-in (Resend)
 app/cli_tokens.py        Mac app / `ugd` sign-ins: PKCE codes and hashed bearer tokens

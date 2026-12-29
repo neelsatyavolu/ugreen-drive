@@ -150,6 +150,10 @@ export function createRowRenderer({
     nodeFor(key) {
       return byKey.get(key) || null;
     },
+    /** Build this item's row again next time it's shown. */
+    forget(item) {
+      cache.delete(item);
+    },
     /** Drop every cached row (e.g. when what rows show changes for all items). */
     reset() {
       generation += 1;

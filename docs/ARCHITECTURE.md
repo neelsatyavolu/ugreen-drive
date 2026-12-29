@@ -42,7 +42,7 @@ The session secret comes from `SESSION_SECRET` if it is at least 32 characters, 
 
 ## Files
 
-`app/fsops.py` resolves every path under the active shared folder (no `..`, no symlinks out of the share) and runs each operation inside `as_user(uid, gid)`, which switches effective ids and supplementary groups. `app/shares.py` builds the list of shared folders from `smbshare.conf` (falling back to the volume directories), filtered by Samba `valid users` and a real directory listing as the user.
+`app/fsops.py` resolves every path under the active shared folder (no `..`, no symlinks out of the share) and runs each operation inside `as_user(uid, gid)`, which switches effective ids and supplementary groups. `app/credentials.py` switches only the calling thread, so reads (`shared=True`) run side by side and never wait for another request; changes still take turns. Folder sizes, thumbnails and search have threads of their own, so they can't hold up listings, and a size count stops when its browser leaves the folder. `app/shares.py` builds the list of shared folders from `smbshare.conf` (falling back to the volume directories), filtered by Samba `valid users` and a real directory listing as the user.
 
 Where `smbshare.conf` marks a shared folder read-only for a user (its write list, or `writeable = no`), the routes that change files refuse with a 403 (`shares.write_refused`). Everything else is up to the disk permissions of that user.
 

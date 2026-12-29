@@ -353,7 +353,7 @@ def _write_chunk_in_place(
     """
     upload_id = meta["upload_id"]
     offset = index * int(meta["chunk_size"])
-    with as_user(int(meta["uid"]), int(meta["gid"]), meta.get("username") or None), _translate_os_errors():
+    with as_user(int(meta["uid"]), int(meta["gid"]), meta.get("username") or None, shared=True), _translate_os_errors():
         fd = os.open(meta["partial"], os.O_WRONLY)
     written = 0
     try:

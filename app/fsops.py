@@ -16,19 +16,21 @@ import time
 import unicodedata
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from contextvars import ContextVar, copy_context
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Iterator
+from typing import Any, Callable, Iterator
 
+import credentials
 from config import get_settings
 
 # When set, all drive_root()/resolve_rel() ops use this share folder instead of DRIVE_ROOT.
 _active_share_root: ContextVar[Path | None] = ContextVar("active_share_root", default=None)
 
-# seteuid/setegid/initgroups are process credentials from Python's POV and must
-# not interleave across threads (list + upload + delete under different NAS users).
+# Changes (rename, move, delete, placing an upload) take turns, so a "does the target
+# exist?" check still holds when the change happens. Reads don't take it, except where
+# credentials.PER_THREAD is off and a switch affects every thread.
 _as_user_lock = threading.Lock()
 # Bound wait so a stuck holder cannot fill the thread pool forever (site-wide hang).
 _AS_USER_LOCK_TIMEOUT_S = 90.0
@@ -212,7 +214,7 @@ def open_authorized_path(
         raise FSError("Path outside drive", 400) from e
     flags = os.O_RDONLY | getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_NOFOLLOW", 0)
     try:
-        with as_user(uid, gid):
+        with as_user(uid, gid, shared=True):
             fd = os.open(resolved, flags)
     except PermissionError as e:
         raise FSError("Permission denied", 403) from e
@@ -257,58 +259,55 @@ def resolve_within(base_rel: str, sub_rel: str) -> tuple[Path, str]:
 
 
 @contextmanager
-def as_user(uid: int, gid: int, username: str | None = None) -> Iterator[None]:
+def as_user(uid: int, gid: int, username: str | None = None, *, shared: bool = False) -> Iterator[None]:
     """Temporarily set effective uid/gid **and supplementary groups**.
 
     UGOS share ACLs are usually group-based. seteuid/setegid alone leave the
     process with root's (or empty) group list, so permission checks miss
-    secondary groups like `students` / `teachers`. We call initgroups() first.
+    secondary groups like `students` / `teachers`. We set the groups first.
     Requires root + CAP_SETUID/CAP_SETGID.
 
-    Serialized across threads: euid/egid changes must not interleave while
-    another request is mid-op under a different NAS identity.
+    Pass ``shared=True`` for work that only reads: any number of those run at
+    once, also during a change. Without it, callers take turns, so keep the
+    critical section short (stat/rename/chown) and never hold it across
+    network-paced I/O.
 
-    Callers must keep the critical section short (open/stat/rename/chown). Do
-    not hold this across network-paced I/O (upload body pump) — that starves
-    every other FS op and can exhaust the thread pool until /api/health hangs.
+    Only the calling thread is switched: don't start threads inside.
     """
-    # Real uid, not euid: another thread may hold the lock with a student euid,
-    # and treating that as "non-root" would run this op as *that* student.
+    # Real uid, not euid: a switched euid must not be mistaken for "non-root".
     if os.getuid() != 0:
         # Non-root: run as container user; rely on mount permissions
         yield
         return
 
-    if not _as_user_lock.acquire(timeout=_AS_USER_LOCK_TIMEOUT_S):
-        raise FSError("Server busy with another file operation — retry shortly", 503)
-    try:
+    if credentials.PER_THREAD:
+        name, groups = _identity(uid, gid, username)
+        if groups is None:
+            groups = credentials.thread_groups(name, uid, gid)
+        with nullcontext() if shared else _taking_turns():
+            try:
+                credentials.switch_thread(uid, gid, groups)
+                yield
+            finally:
+                credentials.switch_thread(0, _ROOT_GID, _ROOT_GROUPS)
+        return
+
+    with _taking_turns():
         old_uid, old_gid = os.geteuid(), os.getegid()
         try:
             old_groups = os.getgroups()
         except OSError:
             old_groups = []
-
-        name = (username or "").strip() or _host_username_for_uid(uid)
-        if not name:
-            try:
-                name = pwd.getpwuid(uid).pw_name
-            except KeyError:
-                name = None
-
+        name, groups = _identity(uid, gid, username)
         try:
             # Must set groups while still euid 0.
-            # initgroups() uses container NSS; /etc/group is a stale file bind
-            # after UGOS/userd rewrites it. Prefer the host directory bind.
-            if name:
-                if _HOST_GROUP.is_file():
-                    os.setgroups(_host_gids_for(name, gid))
-                else:
-                    try:
-                        os.initgroups(name, gid)
-                    except (OSError, KeyError):
-                        os.setgroups(_host_gids_for(name, gid))
+            if groups is not None:
+                os.setgroups(groups)
             else:
-                os.setgroups([gid])
+                try:
+                    os.initgroups(name, gid)
+                except (OSError, KeyError):
+                    os.setgroups(_host_gids_for(name, gid))
             os.setegid(gid)
             os.seteuid(uid)
             yield
@@ -322,28 +321,51 @@ def as_user(uid: int, gid: int, username: str | None = None) -> Iterator[None]:
                 pass
             os.setegid(old_gid)
             os.seteuid(old_uid)
+
+
+# What a thread goes back to after as_user. Read at import, before any switch.
+_ROOT_GID = os.getegid()
+_ROOT_GROUPS = os.getgroups()
+
+
+def _identity(uid: int, gid: int, username: str | None) -> tuple[str | None, list[int] | None]:
+    """(account name, groups). Groups are None when only the container's own files can tell."""
+    name = (username or "").strip() or _host_username_for_uid(uid)
+    if not name:
+        try:
+            name = pwd.getpwuid(uid).pw_name
+        except KeyError:
+            return None, [gid]
+    # The container's /etc/group is a stale file bind after UGOS/userd rewrites it.
+    # Prefer the host directory bind.
+    return name, _host_gids_for(name, gid) if _HOST_GROUP.is_file() else None
+
+
+@contextmanager
+def _taking_turns() -> Iterator[None]:
+    if not _as_user_lock.acquire(timeout=_AS_USER_LOCK_TIMEOUT_S):
+        raise FSError("Server busy with another file operation — retry shortly", 503)
+    try:
+        yield
     finally:
         _as_user_lock.release()
 
 
 @contextmanager
 def as_root() -> Iterator[None]:
-    """Hold the credential lock and run as euid 0.
+    """Run as euid 0. Use it for root-only files, outside as_user().
 
-    Chunk-upload staging under /tmp must not race with as_user() dropping
-    euid on another thread (os.replace then hits EACCES).
+    With per-thread credentials a thread is always root outside as_user(). Without
+    them, another thread's as_user() may have dropped this one's euid too (then
+    os.replace in /tmp hits EACCES), so this waits for its turn.
     """
-    if os.getuid() != 0:  # real uid; see as_user
+    if os.getuid() != 0 or credentials.PER_THREAD:
         yield
         return
-    if not _as_user_lock.acquire(timeout=_AS_USER_LOCK_TIMEOUT_S):
-        raise FSError("Server busy with another file operation — retry shortly", 503)
-    try:
+    with _taking_turns():
         os.seteuid(0)
         os.setegid(0)
         yield
-    finally:
-        _as_user_lock.release()
 
 
 @contextmanager
@@ -420,7 +442,7 @@ def list_dir(rel: str, uid: int, gid: int) -> dict[str, Any]:
     root = drive_root()
     path = resolve_rel(rel)
     items: list[dict[str, Any]] = []
-    with as_user(uid, gid):
+    with as_user(uid, gid, shared=True):
         try:
             # scandir + DirEntry.stat is one syscall per child (iterdir+lstat was two).
             with os.scandir(path) as it:
@@ -449,7 +471,7 @@ def list_dir(rel: str, uid: int, gid: int) -> dict[str, Any]:
 # Whole-tree listing for `ugd backup`: a big backup has 100,000 folders, and a
 # request for each took many minutes.
 # ---------------------------------------------------------------------------
-_TREE_HOLD_S = 0.05  # credential lock per batch, so other requests get their turn
+_TREE_HOLD_S = 0.05  # how long a walk works before it checks for a deadline or sends a batch
 
 
 def _fd_is(fd: int, path: str) -> bool:
@@ -501,7 +523,7 @@ def stream_tree(rel: str, uid: int, gid: int, *, hold_s: float = _TREE_HOLD_S) -
     # Not _rel_to_root: it turns "\\etc" (a valid name) into "/etc", which joins outside the share.
     start = resolve_rel(rel).relative_to(root).as_posix()
     start = "" if start == "." else start
-    with _translate_os_errors(), as_user(uid, gid):
+    with _translate_os_errors(), as_user(uid, gid, shared=True):
         if not (root / start).is_dir():
             (root / start).lstat()
             raise FSError("Not a directory", 400)
@@ -517,7 +539,7 @@ def _tree_lines(start: str, root: Path, uid: int, gid: int, hold_s: float) -> It
     try:
         while stack:
             batch: list[dict[str, Any]] = []
-            with as_user(uid, gid):
+            with as_user(uid, gid, shared=True):
                 deadline = time.monotonic() + hold_s
                 while stack:
                     current = stack.pop()
@@ -582,15 +604,17 @@ def _dir_size_cache_set(key: str, size: int, incomplete: bool, took_s: float = 0
             _DIR_SIZE_CACHE.pop(drop_key, None)
 
 
-def _tree_size(start: str, root: Path, uid: int, gid: int, deadline: float) -> tuple[int, bool]:
-    """Sum file sizes under start. Returns (bytes, incomplete). Takes the credential lock in turns."""
+def _tree_size(
+    start: str, root: Path, uid: int, gid: int, deadline: float, cancelled: Callable[[], bool] = lambda: False
+) -> tuple[int, bool]:
+    """Sum file sizes under start. Returns (bytes, incomplete)."""
     total = 0
     failed = False
     stack = [start]
     while stack:
-        if time.monotonic() >= deadline:
+        if time.monotonic() >= deadline or cancelled():
             return total, True
-        with as_user(uid, gid):
+        with as_user(uid, gid, shared=True):
             turn_ends = time.monotonic() + _TREE_HOLD_S
             while stack:
                 current = stack.pop()
@@ -615,13 +639,15 @@ def folder_sizes(
     time_budget_s: float = 20.0,
     per_dir_budget_s: float = _DIR_SIZE_DEFAULT_BUDGET_S,
     full: bool = False,
+    cancelled: Callable[[], bool] = lambda: False,
 ) -> dict[str, Any]:
     """
     Recursive size for each relative folder path.
 
     Uses a process-local TTL cache. Walks are time-capped; incomplete results
     are still returned (at least that much). ``full`` gives folders a quick
-    count couldn't finish much longer; ask for one at a time.
+    count couldn't finish much longer; ask for one at a time. ``cancelled`` says
+    when nobody is waiting for the answer any more.
     """
     # Dedupe while preserving order; cap request size.
     seen: set[str] = set()
@@ -641,16 +667,17 @@ def folder_sizes(
     out: dict[str, dict[str, Any]] = {}
     root = drive_root()
 
-    if full and not _dir_size_full_lock.acquire(timeout=time_budget_s):
-        return {"sizes": out}
+    while full and not _dir_size_full_lock.acquire(timeout=0.25):
+        if cancelled() or time.monotonic() >= overall_deadline:
+            return {"sizes": out}
     try:
         for rel in paths:
             remaining = overall_deadline - time.monotonic()
-            if remaining <= 0.05:
+            if remaining <= 0.05 or cancelled():
                 break
             try:
                 path = resolve_rel(rel)
-                with as_user(uid, gid):
+                with as_user(uid, gid, shared=True):
                     if not path.is_dir():
                         continue
             except (FSError, OSError):
@@ -662,7 +689,9 @@ def folder_sizes(
                 started = time.monotonic()
                 start = path.relative_to(root).as_posix()
                 cached = _tree_size("" if start == "." else start, root, uid, gid,
-                                    started + min(float(per_dir_budget_s), remaining))
+                                    started + min(float(per_dir_budget_s), remaining), cancelled)
+                if cached[1] and cancelled():
+                    break  # cut short, so not worth remembering
                 _dir_size_cache_set(key, *cached, took_s=time.monotonic() - started)
             out[rel] = {"size": cached[0], "incomplete": cached[1]}
     finally:
@@ -874,7 +903,7 @@ def search(
     truncated = False
     deadline = time.monotonic() + max(0.4, float(time_budget_s))
 
-    with as_user(uid, gid):
+    with as_user(uid, gid, shared=True):
         if not start.exists():
             raise FSError("Not found", 404)
         if not start.is_dir():
@@ -1405,7 +1434,7 @@ def disk_usage(*, personal: bool = False) -> dict[str, int | str]:
 def upload_fingerprint(rel: str, size: int, uid: int, gid: int) -> str | None:
     """SHA-256 of concatenated 8 MiB chunk digests; bounded memory on both ends."""
     path = resolve_rel(rel)
-    with as_user(uid, gid), _translate_os_errors():
+    with as_user(uid, gid, shared=True), _translate_os_errors():
         try:
             if not path.is_file():
                 if not path.exists():
@@ -1414,7 +1443,7 @@ def upload_fingerprint(rel: str, size: int, uid: int, gid: int) -> str | None:
             handle = open(path, "rb")
         except FileNotFoundError:
             return None
-    # The permission-checked fd remains valid after restoring process credentials.
+    # The permission-checked fd remains valid after switching back.
     with handle:
         before = os.fstat(handle.fileno())
         if not stat.S_ISREG(before.st_mode):
@@ -1476,7 +1505,7 @@ def zip_member_size(path: Path, root: Path, uid: int, gid: int) -> int:
         path.resolve().relative_to(root)
     except (OSError, ValueError) as e:
         raise FSError("Path outside drive", 400) from e
-    with as_user(uid, gid):
+    with as_user(uid, gid, shared=True):
         st = path.lstat()
     if stat.S_ISLNK(st.st_mode) or not stat.S_ISREG(st.st_mode):
         raise FSError("Not found", 404)
@@ -1572,7 +1601,7 @@ def collect_zip_entries(
     total = 0
     used_names: set[str] = set()
 
-    with as_user(uid, gid):
+    with as_user(uid, gid, shared=True):
         for raw in rels:
             rel = (raw or "").strip()
             if not rel:
