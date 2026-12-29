@@ -47,4 +47,4 @@ Say the concrete thing. Buttons say what happens. No exclamation marks. Copy sta
 
 ## Cache-busting
 
-Static assets are cached for a year. Bump the `?v=` query on every changed import in `index.html`, `share.html`, `cli-authorize.html` and the JS modules. Use one key for the whole release (currently `20261220-ifblue`).
+Static assets are cached for a year. Bump the `?v=` query on every changed import in `index.html`, `share.html`, `cli-authorize.html` and the JS modules. Use one key for the whole release (currently `20261228-instant`).

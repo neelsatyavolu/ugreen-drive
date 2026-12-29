@@ -3,7 +3,7 @@
  * Every call throws ApiError on failure so callers can branch on status.
  */
 
-import { newTransfer, usesSecondConnection } from "./bulk.js?v=20261226-sizes";
+import { newTransfer, usesSecondConnection } from "./bulk.js?v=20261228-instant";
 
 export class ApiError extends Error {
   constructor(message, status) {
@@ -195,13 +195,13 @@ export function listFiles(path) {
  * Returns `{ sizes: { [path]: { size, incomplete } } }`. `full` counts a huge
  * folder to the end; ask for one at a time.
  */
-export function folderSizes(paths, { full = false } = {}) {
+export function folderSizes(paths, { full = false, signal } = {}) {
   const list = Array.isArray(paths) ? paths.filter((p) => p != null) : [];
   if (!list.length) return Promise.resolve({ sizes: {} });
   const params = new URLSearchParams();
   for (const p of list) params.append("path", p || "");
   if (full) params.append("full", "1");
-  return request(`/api/folder-sizes?${params.toString()}`);
+  return request(`/api/folder-sizes?${params.toString()}`, { signal });
 }
 
 /** Recursive smart search. `path` scopes the walk ("" = whole share). */

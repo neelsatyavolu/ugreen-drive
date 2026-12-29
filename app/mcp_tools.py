@@ -153,7 +153,7 @@ def upload_target(rel: str, user: dict[str, Any], overwrite: bool) -> str:
     """Where a file sent to `rel` lands. Refuses a taken path before any bytes move."""
     real = safe_path(rel)
     target = resolve_rel(real)
-    with as_user(user["uid"], user["gid"]):
+    with as_user(user["uid"], user["gid"], shared=True):
         if target.is_dir():
             raise FSError("There is a folder with that name", 409)
         if target.exists() and not overwrite:

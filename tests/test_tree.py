@@ -65,9 +65,9 @@ def test_tree_releases_the_credential_lock_between_batches(tree, monkeypatch):
     holds = []
     real = fsops.as_user
 
-    def counting(uid, gid, username=None):
+    def counting(*args, **kwargs):
         holds.append(1)
-        return real(uid, gid, username)
+        return real(*args, **kwargs)
 
     monkeypatch.setattr(fsops, "as_user", counting)
     walk(tree, hold_s=0)
