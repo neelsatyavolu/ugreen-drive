@@ -5,6 +5,7 @@ from pathlib import Path
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "app"))
+import credentials  # noqa: E402
 import fsops  # noqa: E402
 
 
@@ -12,6 +13,7 @@ import fsops  # noqa: E402
 def root_process_mid_switch(monkeypatch):
     """Real uid 0 (container runs as root) while another thread holds euid 1001."""
     state = {"euid": 1001, "egid": 100, "calls": []}
+    monkeypatch.setattr(credentials, "PER_THREAD", False)  # where every thread switches at once
     monkeypatch.setattr(fsops.os, "getuid", lambda: 0)
     monkeypatch.setattr(fsops.os, "geteuid", lambda: state["euid"])
     monkeypatch.setattr(fsops.os, "getegid", lambda: state["egid"])

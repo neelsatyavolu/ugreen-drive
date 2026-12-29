@@ -40,7 +40,8 @@ export function createListings(fetchListing, { now = () => Date.now(), max = MAX
         const items = had ? mergeItems(had.data.items, data.items || []) : data.items || [];
         const listing = { ...data, items };
         // Only the newest request may write: an older one could predate a change.
-        if (flights.get(key) === promise) {
+        // And only for the share that answered: the open share can change meanwhile.
+        if (flights.get(key) === promise && (!data.share || data.share === share)) {
           store.delete(key);
           store.set(key, { data: listing, at: now() });
           while (store.size > max) store.delete(store.keys().next().value);

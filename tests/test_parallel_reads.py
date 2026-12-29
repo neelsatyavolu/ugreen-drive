@@ -2,6 +2,7 @@
 import os
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 from pathlib import Path
@@ -90,11 +91,18 @@ def test_without_per_thread_identities_reads_still_take_the_lock(monkeypatch):
         assert fsops._as_user_lock.locked()
 
 
+@pytest.mark.parametrize("uid,gid,groups", [(2**32 - 1, 100, [100]), (2**32, 100, [100]), (1001, -1, [100]), (1001, 100, [2**32])])
+def test_ids_the_kernel_would_misread_are_refused(uid, gid, groups):
+    with pytest.raises(PermissionError):
+        credentials.switch_thread(uid, gid, groups)
+
+
 @pytest.mark.skipif(sys.platform != "linux" or os.getuid() != 0, reason="needs root on Linux")
-def test_real_threads_keep_their_own_identity(tmp_path):
+def test_real_threads_keep_their_own_identity():
     """In a child process: glibc's own calls must never mix with the raw ones."""
     code = """
-import os, sys, threading, stat
+import os, sys
+from concurrent.futures import ThreadPoolExecutor
 sys.path.insert(0, sys.argv[1]); base = sys.argv[2]
 import credentials, fsops
 assert credentials.PER_THREAD
@@ -112,15 +120,17 @@ def work(me, other):
             except PermissionError: pass
         if os.geteuid() != 0: errors.append("not restored")
         os.listdir(f"{base}/{other}")
-ts = [threading.Thread(target=work, args=p) for p in [(1001, 1002), (1002, 1001)] * 4]
-[t.start() for t in ts]
-while any(t.is_alive() for t in ts):
-    if os.geteuid() != 0: errors.append("leaked to the main thread"); break
-[t.join() for t in ts]
+with ThreadPoolExecutor(8) as pool:
+    runs = [pool.submit(work, *p) for p in [(1001, 1002), (1002, 1001)] * 4]
+    while not all(r.done() for r in runs):
+        if os.geteuid() != 0: errors.append("leaked to the main thread"); break
+    for r in runs: r.result()  # raises what the thread raised
 assert not errors, set(errors)
 """
     app = str(Path(__file__).resolve().parent.parent / "app")
-    done = subprocess.run([sys.executable, "-c", code, app, str(tmp_path)], capture_output=True, text=True)
+    # Not tmp_path: only root can enter pytest's folders above it.
+    with tempfile.TemporaryDirectory() as base:
+        done = subprocess.run([sys.executable, "-c", code, app, base], capture_output=True, text=True)
     assert done.returncode == 0, done.stderr
 
 

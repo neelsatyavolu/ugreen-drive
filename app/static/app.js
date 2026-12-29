@@ -964,7 +964,7 @@ async function hydrateFolderSizes(requestId) {
       if (hit.incomplete) unfinished.add(item.path);
       else unfinished.delete(item.path);
       // "At least 3 GB" is no news when the whole size is known.
-      if (hit.incomplete && item._sizeLoaded && !item.size_incomplete) continue;
+      if (hit.incomplete && item._sizeLoaded && !item.size_incomplete && hit.size <= item.size) continue;
       item.size = Number(hit.size) || 0;
       item.size_incomplete = Boolean(hit.incomplete);
       item._sizeLoaded = true;
@@ -1673,6 +1673,8 @@ async function switchShare(shareId) {
     // Pin client header first so concurrent list calls use the new root.
     api.setActiveShare(shareId);
     const res = await api.setShare(shareId);
+    // A personal folder can lock while another share is open: don't keep its listings.
+    if (state.share.startsWith("~")) listings.clear();
     state.share = res.share || shareId;
     state.shares = res.shares || state.shares;
     api.setActiveShare(state.share);
@@ -4622,6 +4624,7 @@ async function startUploads(files) {
       entry.loadedBytes = entry.size || 0;
       entry.speedBps = null;
       entry._speedHist = null;
+      listings.invalidate(state.share, [dest]);
       // Show it in the listing now rather than waiting for the whole batch.
       if (!entry.skipped && destinationInView(dest)) scheduleListingRefresh();
     } catch (error) {

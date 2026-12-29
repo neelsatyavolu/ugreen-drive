@@ -36,6 +36,10 @@ def _call(number: int, *args: object) -> None:
 
 def switch_thread(uid: int, gid: int, groups: list[int]) -> None:
     """Effective uid / gid and groups of the calling thread. The real uid stays root's."""
+    # The kernel would read these as "leave it alone" (-1) or cut them down to 32 bits,
+    # and either could leave the thread as root.
+    if not all(0 <= i < 0xFFFFFFFF for i in (uid, gid, *groups)):
+        raise PermissionError("Not a usable NAS account id")
     setgroups, setresuid, setresgid = _numbers
     keep = ctypes.c_long(-1)
     # Only root may set groups, so become root first and drop to the user last.

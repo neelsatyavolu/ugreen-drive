@@ -68,7 +68,7 @@ test('merge workers skip identical files and upload changed files', async () => 
     Object.assign(h.context, {
       describeKind: () => ({}), renderUploads() {}, scheduleRenderUploads() {}, scheduleListingRefresh() {},
       loadFolder: async () => {}, clearTimeout() {}, handleMutationError: error => { throw error; },
-      destinationInView: () => false, AbortController,
+      destinationInView: () => false, AbortController, listings: { invalidate() {} },
     });
     h.context.state.path = 'parent';
     h.context.api.uploadFileUnchanged = async (path) => {

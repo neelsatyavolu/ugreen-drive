@@ -98,3 +98,10 @@ test('the oldest listings are dropped past the limit; hovers are limited', async
   for (const p of ['a', 'b', 'c', 'd']) listings.prefetch('Main', p);
   assert.equal(asked.length, 2);
 });
+
+test('an answer from another share is not kept', async () => {
+  const { createListings } = await load();
+  const listings = createListings(async (p) => ({ path: p, share: 'Other', items: [file('a')] }));
+  await listings.load('Main', 'x');
+  assert.equal(listings.peek('Main', 'x'), null);
+});
