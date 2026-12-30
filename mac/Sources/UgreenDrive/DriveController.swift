@@ -40,6 +40,8 @@ final class DriveController: ObservableObject {
     /// same-port restart and backs off instead (no tight crash loop).
     private var lastCrash: Date?
     private var checking = false
+    /// The last write to the volume; a Finder copy pauses between its files.
+    private var lastWrite: Date?
     private var restartDelay: UInt64 = 1
     private let pathMonitor = NWPathMonitor()
     private var timer: Timer?
@@ -411,6 +413,19 @@ final class DriveController: ObservableObject {
         return try await Mounter.mount(url, user: Self.davUser, password: davPassword)
     }
 
+    /// Frees the memory Apple's WebDAV agent leaked (see WebDAVAgent) by
+    /// unmounting an idle volume; ensureConnected then mounts it again. Never
+    /// forced: with a file open it fails, and the next tick tries again.
+    private func unmountIfAgentBloated() {
+        guard wantsConnected, !working, let volume = connectedVolume, let mountURL,
+              WebDAVAgent.shouldRemount(footprint: WebDAVAgent.footprint(servingMount: mountURL),
+                                        busy: isTransferring || speedTest.running,
+                                        lastWrite: lastWrite, now: Date()) else { return }
+        // Cleared first, so the unmount doesn't look like a Finder eject.
+        connection = .connecting
+        if (try? Mounter.unmount(volume, force: false)) == nil { connection = .connected(volume) }
+    }
+
     /// Unmounts volumes left by a helper that no longer runs (e.g. a crash).
     private func cleanUpStaleVolumes() {
         let live = dav.isRunning ? mountURL?.port : nil
@@ -465,8 +480,10 @@ final class DriveController: ObservableObject {
             status.driveReachable = true
         case .writing(let open):
             openWrites = open
+            lastWrite = Date()
             if !isTransferring { updater.transfersIdle() }
         case .upload(let raw):
+            lastWrite = Date()
             if let transfer = Transfer(event: raw, now: Date()) {
                 transfers = mergeTransfer(transfer, into: transfers, now: Date())
             }
@@ -609,6 +626,7 @@ final class DriveController: ObservableObject {
                 guard let self else { return }
                 self.transfers = pruneTransfers(self.transfers, now: Date())
                 self.refreshIfStale(maxAge: 120)
+                self.unmountIfAgentBloated()
                 await self.ensureConnected()
             }
         }
@@ -618,6 +636,8 @@ final class DriveController: ObservableObject {
     /// and it isn't remounted until Connect is clicked again.
     private func volumeUnmounted(path: String?) {
         guard let volume = connectedVolume, volume.path == path else { return }
+        // A late notice of our own unmount: it has been mounted again since.
+        if let mountURL, Mounter.volume(for: mountURL, in: Mounter.webdavVolumes()) != nil { return }
         connection = .disconnected
         if dav.isRunning {
             wantsConnected = false
