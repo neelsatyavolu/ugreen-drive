@@ -7,6 +7,8 @@ import Foundation
 enum WebDAVAgent {
     /// About a million folder listings: far past normal use of the volume.
     static let memoryLimit: UInt64 = 2 << 30
+    /// From here on, don't wait for a quiet moment (see `unmountAttempts`).
+    static let urgentLimit: UInt64 = 3 << 30
 
     /// How long after a write the volume counts as idle, so a copy of many
     /// files isn't cut off between two of them.
@@ -15,6 +17,14 @@ enum WebDAVAgent {
     static func shouldRemount(footprint: UInt64?, busy: Bool, lastWrite: Date?, now: Date) -> Bool {
         guard let footprint, footprint > memoryLimit, !busy else { return false }
         return lastWrite.map { now.timeIntervalSince($0) >= quietTime } ?? true
+    }
+
+    /// How often to try unmounting per check. Something that scans the volume
+    /// without a pause nearly always has a folder open, so one try keeps
+    /// failing; a quick burst lands between two folders (measured: within 0.3 s).
+    static func unmountAttempts(footprint: UInt64?) -> Int {
+        guard let footprint, footprint > memoryLimit else { return 0 }
+        return footprint > urgentLimit ? 400 : 1
     }
 
     /// Memory (including compressed and swapped) of the agent that serves `url`.

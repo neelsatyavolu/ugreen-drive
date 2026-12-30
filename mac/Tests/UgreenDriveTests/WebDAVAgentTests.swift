@@ -16,6 +16,13 @@ final class WebDAVAgentTests: XCTestCase {
         XCTAssertTrue(WebDAVAgent.shouldRemount(footprint: over, busy: false, lastWrite: now.addingTimeInterval(-120), now: now))
     }
 
+    func testTriesInABurstOnlyPastTheUrgentLimit() {
+        XCTAssertEqual(WebDAVAgent.unmountAttempts(footprint: nil), 0)
+        XCTAssertEqual(WebDAVAgent.unmountAttempts(footprint: WebDAVAgent.memoryLimit), 0)
+        XCTAssertEqual(WebDAVAgent.unmountAttempts(footprint: WebDAVAgent.memoryLimit + 1), 1)
+        XCTAssertEqual(WebDAVAgent.unmountAttempts(footprint: WebDAVAgent.urgentLimit + 1), 400)
+    }
+
     func testReadsAProcessFootprintAndArguments() throws {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/bin/sleep")

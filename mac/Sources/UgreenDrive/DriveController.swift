@@ -414,16 +414,22 @@ final class DriveController: ObservableObject {
     }
 
     /// Frees the memory Apple's WebDAV agent leaked (see WebDAVAgent) by
-    /// unmounting an idle volume; ensureConnected then mounts it again. Never
-    /// forced: with a file open it fails, and the next tick tries again.
-    private func unmountIfAgentBloated() {
-        guard wantsConnected, !working, let volume = connectedVolume, let mountURL,
-              WebDAVAgent.shouldRemount(footprint: WebDAVAgent.footprint(servingMount: mountURL),
-                                        busy: isTransferring || speedTest.running,
-                                        lastWrite: lastWrite, now: Date()) else { return }
-        // Cleared first, so the unmount doesn't look like a Finder eject.
-        connection = .connecting
-        if (try? Mounter.unmount(volume, force: false)) == nil { connection = .connected(volume) }
+    /// unmounting the volume; ensureConnected then mounts it again. Never
+    /// forced: while a file or folder is open it fails, and is tried again.
+    private func unmountIfAgentBloated() async {
+        guard !working, let mountURL else { return }
+        let footprint = WebDAVAgent.footprint(servingMount: mountURL)
+        for attempt in 0..<WebDAVAgent.unmountAttempts(footprint: footprint) {
+            if attempt > 0 { try? await Task.sleep(nanoseconds: 5_000_000) }
+            // Checked every time: a copy can start, or Disconnect be clicked, in between.
+            guard wantsConnected, !working, let volume = connectedVolume,
+                  WebDAVAgent.shouldRemount(footprint: footprint, busy: isTransferring || speedTest.running,
+                                            lastWrite: lastWrite, now: Date()) else { return }
+            if (try? Mounter.unmount(volume, force: false)) != nil {
+                connection = .connecting // before the unmount notice, which would look like a Finder eject
+                return
+            }
+        }
     }
 
     /// Unmounts volumes left by a helper that no longer runs (e.g. a crash).
@@ -626,7 +632,7 @@ final class DriveController: ObservableObject {
                 guard let self else { return }
                 self.transfers = pruneTransfers(self.transfers, now: Date())
                 self.refreshIfStale(maxAge: 120)
-                self.unmountIfAgentBloated()
+                await self.unmountIfAgentBloated()
                 await self.ensureConnected()
             }
         }
