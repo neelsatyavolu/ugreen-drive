@@ -417,7 +417,7 @@ final class DriveController: ObservableObject {
     /// unmounting the volume; ensureConnected then mounts it again. Never
     /// forced: while a file or folder is open it fails, and is tried again.
     private func unmountIfAgentBloated() async {
-        guard !working, let mountURL else { return }
+        guard wantsConnected, connectedVolume != nil, !working, let mountURL else { return }
         let footprint = WebDAVAgent.footprint(servingMount: mountURL)
         for attempt in 0..<WebDAVAgent.unmountAttempts(footprint: footprint) {
             if attempt > 0 { try? await Task.sleep(nanoseconds: 5_000_000) }
